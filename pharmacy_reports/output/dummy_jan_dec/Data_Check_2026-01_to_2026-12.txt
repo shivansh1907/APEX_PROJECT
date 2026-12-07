@@ -1,0 +1,8 @@
+DATA CHECK
+Run date: 2026-11-28 11:20
+
+Sales files: 13   GRN files: 1   Non-moving files: 13   Previous non-moving files: 0
+Months used: 2026-01, 2026-02, 2026-03, 2026-04, 2026-05, 2026-06, 2026-07, 2026-08, 2026-09, 2026-10, 2026-11, 2026-12
+Sales rows used: 384,961   rows in other (dropped) months: 0
+Last sales date (as-of): 2026-12-30
+GRN rows used: 11,760   GRN rows dated outside the months: 0

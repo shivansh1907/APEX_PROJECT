@@ -1,0 +1,28 @@
+# Presentation kept local
+Apex Pharmacy Reports.pptx
+
+# Generated at run time (re-created automatically)
+pharmacy_reports/.cache/
+pharmacy_reports/data/
+pharmacy_reports/gui_state.json
+pharmacy_reports/input/**/*.xlsx
+pharmacy_reports/input/**/*.xls
+pharmacy_reports/input/**/*.xlsb
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Frontend (dist/ is kept so the dashboard runs without Node.js)
+node_modules/
+pharmacy_reports/frontend/node_modules/
+
+# Editor / OS / local tool settings
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+~$*

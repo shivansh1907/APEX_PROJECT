@@ -1,0 +1,10 @@
+pandas
+openpyxl
+pyxlsb
+xlrd
+# dashboard (web) server
+fastapi
+uvicorn
+python-multipart
+duckdb
+pyarrow

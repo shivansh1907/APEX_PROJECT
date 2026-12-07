@@ -1,0 +1,38 @@
+{
+  "near_expiry_days": 180,
+  "trend_threshold": 0.30,
+  "transfer_cover_months": 3,
+  "transfer_min_days_to_expiry": 30,
+  "savings_rate_gap_cap": 0.50,
+  "declining_min_value": 50000,
+  "declining_min_drop": 0.30,
+  "min_month_share_of_largest": 0.05,
+  "grn_location_to_city": {
+    "BKN": "Bikaner",
+    "JJN": "Jhunjhunu",
+    "MLN": "Jaipur - Malviya Nagar",
+    "MNS": "Jaipur - Mansarovar",
+    "SWM": "Sawai Madhopur"
+  },
+  "antibiotic_classes": [
+    "ANTIEFFECTIVE AND ANTIBIOTIC",
+    "ANTIEFFECTIVE & ANTIBIOTIC",
+    "ANTIBIOTICS",
+    "ANTI BACTERIAL"
+  ],
+  "other_antiinfective_classes": [
+    "ANTI FUNGAL",
+    "ANTI VIRAL",
+    "ANTI MALERIAL",
+    "ANTIHELMINTIC"
+  ],
+  "group_category": {
+    "GENERIC DRUGS": "Generic",
+    "GENERIC DISPOSABLES": "Generic",
+    "DRUGS": "Branded",
+    "Ethical Drugs": "Branded",
+    "OTC PRODUCTS": "OTC",
+    "DISPOSABLES": "Other",
+    "Equipments Medical": "Other"
+  }
+}
