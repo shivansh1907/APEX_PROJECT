@@ -7,7 +7,7 @@ import { useApp } from '../lib/state'
 import { Button, Card, EmptyState, Notice, Spinner } from '../components/ui'
 
 const DESCRIPTIONS: [RegExp, string, string][] = [
-  [/^Report_1_/, 'Fast / slow moving', 'ABC movement class, trends and declining items, per pharmacy and overall.'],
+  [/^Report_1_/, 'ABC and fast / slow moving', 'ABC class by value, movement class by how often items sell (Fast / Medium / Slow / Non-moving), trends and declining items, per pharmacy and overall.'],
   [/^Report_2_3_/, 'Non-moving stock, transfers and near-expiry', 'Every idle batch, the suggested inter-unit transfer plan and stock close to expiry.'],
   [/^Report_4_5_/, 'Purchases and salt-wise sales', 'GRN by city, month, item and manufacturer; sales by salt.'],
   [/^Report_6_14_/, 'Antibiotics and generic vs branded', 'Antibiotic use per pharmacy and admission; generic share and savings.'],

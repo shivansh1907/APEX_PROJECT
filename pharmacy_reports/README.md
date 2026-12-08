@@ -65,12 +65,14 @@ window in this folder and run, for example:
 
 THE FOUR WORKBOOKS
  Report_2_3_...   Non-moving stock, inter-unit transfer plan, near-expiry
- Report_1_...     Fast / slow moving, declining items
+ Report_1_...     ABC class (by value) and Fast / Medium / Slow / Non-moving
+                  (by how often items sell), trends, declining items
  Report_6_14_...  Antibiotic usage, generic vs branded, savings opportunity
  Report_4_5_...   Purchases (GRN) by city, manufacturer, salt-wise sales
 
 FILES YOU MAY EDIT
- settings.json         thresholds (near-expiry days, trend %, transfer cover...),
+ settings.json         thresholds (near-expiry days, trend %, transfer cover,
+                       Fast / Medium share of selling days...),
                        antibiotic classes, generic/branded group mapping
  pharmacy_master.csv   stock point name -> city and pharmacy name.
                        Add a row if a new pharmacy opens or a name changes.
@@ -86,5 +88,8 @@ TROUBLESHOOTING
  - "No sales files recognised": a sales file needs a "Bill Dt" column.
  - A workbook shows "FAILED" in the window: send the Data_Check file and the
    message to whoever maintains this tool.
- - The .cache folder stores a fast copy of files already read. It is safe to
-   delete; it stays on your laptop.
+ - The .cache folder stores a fast copy of files already read, matched by file
+   contents, so uploading the same file again is quick. It is safe to delete;
+   it stays on your laptop.
+ - Reading large Excel files is much faster with python-calamine installed
+   (pip install python-calamine). Without it the tool still works, just slower.

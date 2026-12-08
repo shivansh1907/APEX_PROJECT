@@ -48,7 +48,8 @@ def expiry_bucket(days):
 
 
 def abc_class(cum):
-    return np.where(cum <= 0.8, 'Fast', np.where(cum <= 0.95, 'Medium', 'Slow'))
+    """ABC class by value: A = first 80% of cumulative value, B = next 15%, C = the rest."""
+    return np.where(cum <= 0.8, 'A', np.where(cum <= 0.95, 'B', 'C'))
 
 
 # ------------------------------------------------------------------ main
@@ -115,24 +116,27 @@ def save_run_tables(C, R, folder):
     # ---- fast / slow (report 1)
     d = R.get('fastslow')
     if d is not None:
-        ip, ov, dec = d['ip'], d['ov'], d['dec']
+        ip, ov, dec, pdays = d['ip'], d['ov'], d['dec'], d['PDAYS']
         e, a = ip[em].sum(axis=1), ip[lm].sum(axis=1)
         t, f = trend_flag(e, a, thr) if ear else (np.full(len(ip), np.nan), np.full(len(ip), 'n/a (1 month)'))
         tot = ip[months].sum(axis=1)
         _save(pd.DataFrame({
             'pharmacy': ip.Pharmacy, 'city': ip.City, 'item_cd': ip['Item Cd'], 'item_name': ip.Name, 'group_name': ip.Group,
             'class_name': ip.Cls, 'total_qty': tot, 'avg_monthly_qty': tot / len(months), 'months_with_sales': (ip[months] > 0).sum(axis=1),
-            'value': ip.Val.round(2), 'earlier_qty': e, 'later_qty': a, 'trend': t, 'trend_flag': f, 'movement_class': ip.Class}),
+            'value': ip.Val.round(2), 'earlier_qty': e, 'later_qty': a, 'trend': t, 'trend_flag': f, 'abc_class': ip.Class,
+            'days_with_sales': ip.Days, 'day_share': ip.Days / pdays, 'avg_daily_units': tot / pdays, 'movement_class': ip.Move}),
             folder, 'item_pharmacy', saved)
         e, a = ov[em].sum(axis=1), ov[lm].sum(axis=1)
         t, f = trend_flag(e, a, thr) if ear else (np.full(len(ov), np.nan), np.full(len(ov), 'n/a (1 month)'))
         val = ov.Val.round(2)
         share = val / val.sum() if val.sum() else val * 0
         cum = share.cumsum()
+        otot = ov[months].sum(axis=1)
         _save(pd.DataFrame({
             'rank': np.arange(1, len(ov) + 1), 'item_cd': ov['Item Cd'], 'item_name': ov.Name, 'group_name': ov.Group, 'class_name': ov.Cls,
-            'pharmacies': ov.Pharm, 'total_qty': ov[months].sum(axis=1), 'value': val, 'share': share, 'cum_share': cum,
-            'movement_class': abc_class(cum), 'earlier_qty': e, 'later_qty': a, 'trend': t, 'trend_flag': f}),
+            'pharmacies': ov.Pharm, 'total_qty': otot, 'value': val, 'share': share, 'cum_share': cum, 'abc_class': abc_class(cum),
+            'days_with_sales': ov.Days, 'day_share': ov.Days / pdays, 'avg_daily_units': otot / pdays, 'movement_class': ov.Move,
+            'earlier_qty': e, 'later_qty': a, 'trend': t, 'trend_flag': f}),
             folder, 'item_overall', saved)
         if len(dec):
             e, a = dec[em].sum(axis=1), dec[lm].sum(axis=1)

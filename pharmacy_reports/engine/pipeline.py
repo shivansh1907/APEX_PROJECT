@@ -16,7 +16,7 @@ from .excel_reports import write_nm, write_fastslow, write_ab_gb, write_purchase
 # (key, display name, compute, write). Order matches the original tool.
 REPORTS = [
     ('nm', 'Reports 2 and 3 (non-moving, transfer, near-expiry)', compute_nm, write_nm),
-    ('fastslow', 'Report 1 (fast/slow moving)', compute_fastslow, write_fastslow),
+    ('fastslow', 'Report 1 (ABC and fast/slow moving)', compute_fastslow, write_fastslow),
     ('ab_gb', 'Reports 6 and 14 (antibiotic, generic vs branded)', compute_ab_gb, write_ab_gb),
     ('purchase_salt', 'Reports 4 and 5 (purchase, salt-wise)', compute_purchase_salt, write_purchase_salt),
 ]

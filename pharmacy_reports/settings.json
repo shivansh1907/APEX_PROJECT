@@ -1,6 +1,8 @@
 {
   "near_expiry_days": 180,
   "trend_threshold": 0.30,
+  "movement_fast_min_day_share": 0.50,
+  "movement_medium_min_day_share": 0.10,
   "transfer_cover_months": 3,
   "transfer_min_days_to_expiry": 30,
   "savings_rate_gap_cap": 0.50,

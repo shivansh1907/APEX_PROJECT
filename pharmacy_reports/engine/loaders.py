@@ -5,11 +5,20 @@ Files are recognised by their columns, not their names:
   GRN          has a "Grn Dt" column
   non-moving   has "Ageing" and "OnHand Qty" columns
 """
+import hashlib
 import os
 import pickle
 from multiprocessing import Pool
 import pandas as pd
 from .common import log, EngineError
+
+try:  # calamine (Rust) reads .xlsx 8-12x faster than openpyxl, with identical values
+    import python_calamine  # noqa: F401
+    EXCEL_ENGINE = 'calamine'
+except ImportError:
+    EXCEL_ENGINE = None  # pandas default (openpyxl / xlrd)
+
+CACHE_VERSION = 'v2'  # bump when read_any changes what it returns, so old cache files are not reused
 
 
 def read_any(path):
@@ -26,7 +35,7 @@ def read_any(path):
                     df['_sheet'] = name
                     frames.append(df)
     else:
-        for name, df in pd.read_excel(path, sheet_name=None).items():
+        for name, df in _read_excel_sheets(path).items():
             df.columns = [str(h).strip() for h in df.columns]
             if len(df):
                 df['_sheet'] = name
@@ -34,18 +43,38 @@ def read_any(path):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def _read_excel_sheets(path):
+    if EXCEL_ENGINE:
+        try:
+            return pd.read_excel(path, sheet_name=None, engine=EXCEL_ENGINE)
+        except Exception:
+            pass  # fall back to the default reader for anything calamine cannot open
+    return pd.read_excel(path, sheet_name=None)
+
+
+def file_hash(path):
+    """Fingerprint of the file's contents. Uploads save a fresh copy of each file (new modified
+    time), so the cache must be keyed by content, not by name + modified time."""
+    h = hashlib.blake2b(digest_size=16)
+    with open(path, 'rb') as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def load_cached(path, cache_dir):
-    """Read a file, keeping a pickle copy keyed by name + size + modified time for fast re-runs."""
+    """Read a file, keeping a pickle copy keyed by its contents for fast re-runs and re-uploads."""
     os.makedirs(cache_dir, exist_ok=True)
-    st = os.stat(path)
-    key = f"{os.path.basename(path)}_{st.st_size}_{int(st.st_mtime)}.pkl".replace(' ', '_')
+    key = f"{CACHE_VERSION}_{file_hash(path)}.pkl"
     cp = os.path.join(cache_dir, key)
     if os.path.exists(cp):
         with open(cp, 'rb') as f:
             return pickle.load(f)
     df = read_any(path)
-    with open(cp, 'wb') as f:
+    tmp = f'{cp}.{os.getpid()}.tmp'  # write then rename: two workers may read the same file at once
+    with open(tmp, 'wb') as f:
         pickle.dump(df, f)
+    os.replace(tmp, cp)
     return df
 
 

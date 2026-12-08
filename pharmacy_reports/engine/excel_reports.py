@@ -197,32 +197,42 @@ def write_nm(C, d):
 
 # ------------------------------------------------------------------ REPORT 1
 def write_fastslow(C, d):
+    """Report 1: ABC class (by value) and movement class (by frequency of selling days)."""
     cfg, months, ML, order = C['cfg'], C['months'], C['ML'], C['order']
     n = len(months)
     ear, lat = halves(n)
     h = len(ear)
     ip, ov, pm, dec = d['ip'], d['ov'], d['pm'], d['dec']
+    PDAYS, FASTT, MEDT = d['PDAYS'], d['FASTT'], d['MEDT']
     wb = Workbook()
     ws = wb.active
     ws.title = 'Summary'
     ipw = wb.create_sheet('Item_by_Pharmacy')
     iow = wb.create_sheet('Item_Overall')
     dw = wb.create_sheet('Declining_Items')
+    spm_ws = wb.create_sheet('Sales_PharmacyMonth')
     m0 = 7
     mc = [m0 + i for i in range(n)]
-    cT, cAvg, cMon, cVal, cE, cLt, cTr, cFl, cCl = [m0 + n + i for i in range(9)]
+    cT, cAvg, cMon, cVal, cE, cLt, cTr, cFl, cAbc, cDay, cShr, cDu, cMv, cRun, cCs = [m0 + n + i for i in range(15)]
+    mS = 15            # Summary: first month column
+    BASEC = mS + n     # Summary column holding each pharmacy's positive-value base
+    NP = len(order)
+    PD = 'Summary!$G$5'   # days in period
+    FT, MT = 'Summary!$C$6', 'Summary!$C$7'   # Fast / Medium thresholds (share of days with sales)
+    thr = 'Summary!$C$5'
     mfirst, mlast = L(mc[0]), L(mc[-1])
     earS = f'{L(mc[ear[0]])}{{r}}:{L(mc[ear[-1]])}{{r}}' if h else None
     latS = f'{L(mc[lat[0]])}{{r}}:{L(mc[lat[-1]])}{{r}}' if h else None
-    title(ipw, f'Fast / slow moving - item by pharmacy ({C["label"]})', "Net quantity = sales minus returns. Movement class: Fast = items making up the first 80% of the pharmacy's sale value, Medium = next 15%, Slow = last 5% (and items with no net sales).")
+    title(ipw, f'ABC and movement - item by pharmacy ({C["label"]})', "Net quantity = sales minus returns. ABC class (by value): A = items making up the first 80% of the pharmacy's sale value, B = next 15%, C = last 5% (and items with no net sales). Movement class (by frequency): Fast / Medium / Slow by the share of days with a sale; Non-moving = no net sales.")
     cols = ['Pharmacy', 'City', 'Item Cd', 'Item Name', 'Group', 'Class (item type)'] + [f'{m} qty' for m in ML] + \
-           ['Total qty', 'Avg monthly qty', 'Months with sales', 'Total sale value (Rs)', 'Earlier months qty', 'Later months qty', 'Trend (later vs earlier)', 'Trend flag', 'Movement class']
+           ['Total qty', 'Avg monthly qty', 'Months with sales', 'Total sale value (Rs)', 'Earlier months qty', 'Later months qty', 'Trend (later vs earlier)', 'Trend flag', 'ABC class (by value)',
+            'Days with sales', 'Share of days with sales', 'Avg daily units', 'Movement class (by frequency)',
+            'Running positive value in pharmacy (Rs)', 'Cumulative share of pharmacy value']
     HR, R0 = 4, 5
     header(ipw, HR, cols, height=45)
     view = pd.DataFrame({'a': ip.Pharmacy, 'b': ip.City, 'c': ip['Item Cd'], 'd': ip.Name, 'e': ip.Group, 'f': ip.Cls, **{f'm{i}': ip[m] for i, m in enumerate(months)}})
     put_df(ipw, view, R0, fmts={f'm{i}': '#,##0;-#,##0;-' for i in range(n)})
     RN = R0 + max(len(ip), 1) - 1
-    thr = 'Summary!$C$5'
     for k, r in enumerate(range(R0, RN + 1)):
         ipw.cell(row=r, column=cT, value=f'=SUM({mfirst}{r}:{mlast}{r})')
         ipw.cell(row=r, column=cAvg, value=f'={L(cT)}{r}/{n}')
@@ -239,30 +249,50 @@ def write_fastslow(C, d):
             ipw.cell(row=r, column=cLt, value=0)
             ipw.cell(row=r, column=cTr, value='')
             ipw.cell(row=r, column=cFl, value='n/a (1 month)')
-        ipw.cell(row=r, column=cCl, value=ip.Class.iloc[k] if len(ip) else '')
-        for c in range(cT, cCl + 1):
+        ipw.cell(row=r, column=cRun, value=(f'=IF($A{r}=$A{r-1},{L(cRun)}{r-1},0)+MAX({L(cVal)}{r},0)' if r > R0 else f'=MAX({L(cVal)}{r},0)'))
+        ipw.cell(row=r, column=cCs, value=f'={L(cRun)}{r}/MAX(1,INDEX(Summary!${L(BASEC)}$9:${L(BASEC)}${8+NP},MATCH($A{r},Summary!$B$9:$B${8+NP},0)))')
+        ipw.cell(row=r, column=cAbc, value=f'=IF({L(cVal)}{r}<=0,"C",IF({L(cCs)}{r}<=0.8,"A",IF({L(cCs)}{r}<=0.95,"B","C")))')
+        ipw.cell(row=r, column=cDay, value=int(ip.Days.iloc[k]) if len(ip) else 0)
+        ipw.cell(row=r, column=cShr, value=f'=IF({PD}=0,0,{L(cDay)}{r}/{PD})')
+        ipw.cell(row=r, column=cDu, value=f'=IF({PD}=0,0,{L(cT)}{r}/{PD})')
+        ipw.cell(row=r, column=cMv, value=f'=IF(OR({L(cT)}{r}<=0,{L(cDay)}{r}=0),"Non-moving",IF({L(cShr)}{r}>={FT},"Fast",IF({L(cShr)}{r}>={MT},"Medium","Slow")))')
+        for c in range(cT, cCs + 1):
             ipw.cell(row=r, column=c).font = F()
-        for c, f in ((cT, '#,##0;-#,##0;-'), (cAvg, '#,##0.0'), (cVal, '#,##0'), (cE, '#,##0;-#,##0;-'), (cLt, '#,##0;-#,##0;-'), (cTr, '0%')):
+        for c, f in ((cT, '#,##0;-#,##0;-'), (cAvg, '#,##0.0'), (cVal, '#,##0'), (cE, '#,##0;-#,##0;-'), (cLt, '#,##0;-#,##0;-'), (cTr, '0%'),
+                     (cRun, '#,##0'), (cCs, '0.0%'), (cDay, '#,##0'), (cShr, '0.0%'), (cDu, '#,##0.00')):
             ipw.cell(row=r, column=c).number_format = f
-    widths(ipw, [36, 22, 12, 12, 16, 22] + [9] * n + [10, 10, 9, 14, 10, 10, 12, 11, 11])
+    widths(ipw, [36, 22, 12, 12, 16, 22] + [9] * n + [10, 10, 9, 14, 10, 10, 12, 11, 11, 10, 11, 11, 13, 15, 13])
     ipw.freeze_panes = 'E5'
-    ipw.auto_filter.ref = f'A{HR}:{L(cCl)}{RN}'
+    ipw.auto_filter.ref = f'A{HR}:{L(cCs)}{RN}'
     rg = lambda c: f'Item_by_Pharmacy!${L(c)}${R0}:${L(c)}${RN}'
+    # sale value by pharmacy and month (long format; Summary reads it with SUMIFS)
+    title(spm_ws, f'Sale value by pharmacy and month ({C["label"]})', 'Net sale value (returns netted) straight from the sales files. Used by the monthly columns on Summary.')
+    header(spm_ws, 4, ['Pharmacy', 'Month', 'Sale value (Rs)'], height=30)
+    spm = pd.DataFrame([(ph, m, float(round(pm.loc[ph, m], 2))) for ph in order for m in months], columns=['p', 'm', 'v'])
+    put_df(spm_ws, spm, 5, fmts={'v': '#,##0'})
+    SN = 5 + max(len(spm), 1) - 1
+    rsm = lambda c: f'Sales_PharmacyMonth!${c}$5:${c}${SN}'
+    widths(spm_ws, [40, 10, 20])
+    spm_ws.freeze_panes = 'A5'
     # overall
-    title(iow, 'Fast / slow moving - item totals across all pharmacies', 'Sorted by sale value. Class on overall value: Fast = first 80% of total value, Medium = next 15%, Slow = last 5%.')
+    title(iow, 'ABC and movement - item totals across all pharmacies', 'Sorted by sale value. ABC class on overall value: A = first 80%, B = next 15%, C = last 5%. Movement class: share of days with a sale in any pharmacy (Fast / Medium / Slow; Non-moving = no net sales).')
     oc = ['Rank', 'Item Cd', 'Item Name', 'Group', 'Class (item type)', 'Pharmacies selling'] + [f'{m} qty' for m in ML] + \
-         ['Total qty', 'Total sale value (Rs)', 'Share of value', 'Cumulative share', 'Movement class', 'Trend (later vs earlier)', 'Trend flag']
+         ['Total qty', 'Total sale value (Rs)', 'Share of value', 'Cumulative share', 'ABC class (by value)', 'Days with sales', 'Share of days with sales', 'Avg daily units', 'Movement class (by frequency)', 'Trend (later vs earlier)', 'Trend flag']
     header(iow, HR, oc, height=45)
     ov2 = pd.DataFrame({'r': range(1, len(ov) + 1), 'i': ov['Item Cd'], 'n': ov.Name, 'g': ov.Group, 'c': ov.Cls, 'p': ov.Pharm, **{f'm{i}': ov[m] for i, m in enumerate(months)}})
     put_df(iow, ov2, R0, fmts={f'm{i}': '#,##0;-#,##0;-' for i in range(n)})
     ON = R0 + max(len(ov), 1) - 1
-    oT, oV, oS, oC, oK, oTr, oF = [m0 + n + i for i in range(7)]
+    oT, oV, oS, oC, oK, oD, oSh, oDu, oM, oTr, oF = [m0 + n + i for i in range(11)]
     for k, r in enumerate(range(R0, ON + 1)):
         iow.cell(row=r, column=oT, value=f'=SUM({mfirst}{r}:{mlast}{r})')
         iow.cell(row=r, column=oV, value=float(round(ov.Val.iloc[k], 2)) if len(ov) else 0)
         iow.cell(row=r, column=oS, value=f'=IF(${L(oV)}${ON+2}=0,0,{L(oV)}{r}/${L(oV)}${ON+2})')
         iow.cell(row=r, column=oC, value=f'={L(oS)}{r}' if r == R0 else f'={L(oC)}{r-1}+{L(oS)}{r}')
-        iow.cell(row=r, column=oK, value=f'=IF({L(oC)}{r}<=0.8,"Fast",IF({L(oC)}{r}<=0.95,"Medium","Slow"))')
+        iow.cell(row=r, column=oK, value=f'=IF({L(oC)}{r}<=0.8,"A",IF({L(oC)}{r}<=0.95,"B","C"))')
+        iow.cell(row=r, column=oD, value=int(ov.Days.iloc[k]) if len(ov) else 0)
+        iow.cell(row=r, column=oSh, value=f'=IF({PD}=0,0,{L(oD)}{r}/{PD})')
+        iow.cell(row=r, column=oDu, value=f'=IF({PD}=0,0,{L(oT)}{r}/{PD})')
+        iow.cell(row=r, column=oM, value=f'=IF(OR({L(oT)}{r}<=0,{L(oD)}{r}=0),"Non-moving",IF({L(oSh)}{r}>={FT},"Fast",IF({L(oSh)}{r}>={MT},"Medium","Slow")))')
         if h:
             Es, As = f'SUM({earS.format(r=r)})', f'SUM({latS.format(r=r)})'
             iow.cell(row=r, column=oTr, value=f'=IF({Es}>0,{As}/{Es}-1,"")')
@@ -273,13 +303,13 @@ def write_fastslow(C, d):
             iow.cell(row=r, column=oF, value='n/a (1 month)')
         for c in range(oT, oF + 1):
             iow.cell(row=r, column=c).font = F()
-        for c, f in ((oT, '#,##0;-#,##0;-'), (oV, '#,##0'), (oS, '0.00%'), (oC, '0.0%'), (oTr, '0%')):
+        for c, f in ((oT, '#,##0;-#,##0;-'), (oV, '#,##0'), (oS, '0.00%'), (oC, '0.0%'), (oTr, '0%'), (oD, '#,##0'), (oSh, '0.0%'), (oDu, '#,##0.00')):
             iow.cell(row=r, column=c).number_format = f
     iow.cell(row=ON + 2, column=oT - 1, value='Total').font = F(bold=True)
     for c in (oT, oV):
         iow.cell(row=ON + 2, column=c, value=f'=SUM({L(c)}{R0}:{L(c)}{ON})').number_format = '#,##0'
         iow.cell(row=ON + 2, column=c).font = F(bold=True)
-    widths(iow, [7, 12, 12, 16, 22, 10] + [9] * n + [11, 15, 9, 11, 11, 12, 11])
+    widths(iow, [7, 12, 12, 16, 22, 10] + [9] * n + [11, 15, 9, 11, 11, 10, 11, 11, 13, 12, 11])
     iow.freeze_panes = 'D5'
     iow.auto_filter.ref = f'A{HR}:{L(oF)}{ON}'
     ro = lambda c: f'Item_Overall!${L(c)}${R0}:${L(c)}${ON}'
@@ -301,15 +331,24 @@ def write_fastslow(C, d):
         dw.freeze_panes = 'C5'
     widths(dw, [12, 12, 16, 22] + [9] * n + [11, 11, 9, 16])
     # summary
-    title(ws, 'Fast / Slow Moving Analysis', f'Apex Hospital pharmacies - net sales {C["label"]} (returns netted)')
-    ws['B4'] = 'Input (blue = change me)'
+    title(ws, 'ABC and Fast / Slow Moving Analysis', f'Apex Hospital pharmacies - net sales {C["label"]} (returns netted)')
+    ws['B4'] = 'Inputs (blue = change me)'
     ws['B4'].font = F(bold=True, color=NAVY)
-    ws['B5'] = 'Trend threshold for Declining / Rising'
-    ws['B5'].font = F()
-    ws['C5'] = cfg['trend_threshold']
-    ws['C5'].number_format = '0%'
-    ws['C5'].font = F(color='0000FF', bold=True)
-    hd = ['Pharmacy', 'Items sold', 'Net sale value (Rs)', 'Fast items', 'Medium items', 'Slow items', 'Declining items', 'Rising items', 'Stopped items'] + [f'{m} sale value (Rs)' for m in ML]
+    for rr, lab, val, fmt in ((5, 'Trend threshold for Declining / Rising', cfg['trend_threshold'], '0%'),
+                              (6, 'Fast: sold on at least this share of days', FASTT, '0%'),
+                              (7, 'Medium: sold on at least this share of days (below = Slow)', MEDT, '0%')):
+        ws.cell(row=rr, column=2, value=lab).font = F()
+        c_ = ws.cell(row=rr, column=3, value=val)
+        c_.number_format = fmt
+        c_.font = F(color='0000FF', bold=True)
+    ws['E5'] = 'Days in period'
+    ws['E5'].font = F()
+    ws['G5'] = PDAYS
+    ws['G5'].font = F(color='0000FF', bold=True)
+    ws['E6'] = '(calendar days of the months used)'
+    ws['E6'].font = F(italic=True, color='595959')
+    hd = ['Pharmacy', 'Items sold', 'Net sale value (Rs)', 'A items', 'B items', 'C items', 'Fast items', 'Medium items', 'Slow items', 'Non-moving items',
+          'Declining items', 'Rising items', 'Stopped items'] + [f'{m} sale value (Rs)' for m in ML]
     header(ws, 8, hd, start=2, height=48)
     for i, ph in enumerate(order):
         r = 9 + i
@@ -317,30 +356,39 @@ def write_fastslow(C, d):
         ws.cell(row=r, column=2, value=ph)
         ws.cell(row=r, column=3, value=f'=COUNTIFS({q_},{rg(cT)},"<>0")')
         ws.cell(row=r, column=4, value=f'=SUMIFS({rg(cVal)},{q_})')
-        for c, lab in ((5, 'Fast'), (6, 'Medium'), (7, 'Slow')):
-            ws.cell(row=r, column=c, value=f'=COUNTIFS({q_},{rg(cCl)},"{lab}")')
-        for c, lab in ((8, 'Declining'), (9, 'Rising'), (10, 'Stopped')):
+        for c, lab in ((5, 'A'), (6, 'B'), (7, 'C')):
+            ws.cell(row=r, column=c, value=f'=COUNTIFS({q_},{rg(cAbc)},"{lab}")')
+        for c, lab in ((8, 'Fast'), (9, 'Medium'), (10, 'Slow'), (11, 'Non-moving')):
+            ws.cell(row=r, column=c, value=f'=COUNTIFS({q_},{rg(cMv)},"{lab}")')
+        for c, lab in ((12, 'Declining'), (13, 'Rising'), (14, 'Stopped')):
             ws.cell(row=r, column=c, value=f'=COUNTIFS({q_},{rg(cFl)},"{lab}")')
         for k, m in enumerate(months):
-            ws.cell(row=r, column=11 + k, value=float(round(pm.loc[ph, m], 2)))
-    last = 9 + len(order) - 1
+            ws.cell(row=r, column=mS + k, value=f'=SUMIFS({rsm("C")},{rsm("A")},$B{r},{rsm("B")},"{m}")')
+        ws.cell(row=r, column=BASEC, value=f'=SUMIFS({rg(cVal)},{q_},{rg(cVal)},">0")')
+    last = 9 + NP - 1
     T = last + 1
-    lastc = 10 + n
+    lastc = mS - 1 + n
     total_row(ws, T, 'Total', {c: f'=SUM({L(c)}9:{L(c)}{last})' for c in range(3, lastc + 1)}, first_col=2)
     box(ws, 9, T, 2, lastc, {c: '#,##0' for c in range(3, lastc + 1)}, bold_last=True)
-    ws.cell(row=T + 1, column=2, value='Monthly values come straight from the sales files; the other columns are live counts from Item_by_Pharmacy.').font = F(italic=True, color='595959')
+    header(ws, 8, ['Positive value base for ABC class (Rs)'], start=BASEC, height=48)
+    for r_ in range(9, last + 1):
+        ws.cell(row=r_, column=BASEC).number_format = '#,##0'
+        ws.cell(row=r_, column=BASEC).font = F()
+    ws.cell(row=T + 1, column=2, value='Monthly values are SUMIFS on Sales_PharmacyMonth; the other columns are live counts and sums from Item_by_Pharmacy.').font = F(italic=True, color='595959')
     ws.cell(row=T + 2, column=2, value='Check: monthly total minus net sale value (should be 0)').font = F(italic=True, color='595959')
-    ws.cell(row=T + 2, column=4, value=f'=SUM(K{T}:{L(lastc)}{T})-D{T}').number_format = '#,##0'
-    ws.cell(row=T + 3, column=10, value='Chart labels').font = F(color='808080', italic=True)
+    ws.cell(row=T + 2, column=4, value=f'=ROUND(SUM({L(mS)}{T}:{L(lastc)}{T})-D{T},0)').number_format = '#,##0'
+    ws.cell(row=T + 4, column=2, value='Check: Item_Overall total value minus net sale value (should be 0)').font = F(italic=True, color='595959')
+    ws.cell(row=T + 4, column=4, value=f'=ROUND(Item_Overall!{L(oV)}{ON+2}-D{T},0)').number_format = '#,##0'
+    ws.cell(row=T + 3, column=mS - 1, value='Chart labels').font = F(color='808080', italic=True)
     for i, m in enumerate(ML):
-        ws.cell(row=T + 3, column=11 + i, value=m).font = F(color='808080', italic=True)
-    r = T + 5
-    ws.cell(row=r, column=2, value='Overall movement class (all pharmacies combined)').font = F(bold=True, color=NAVY, size=11)
+        ws.cell(row=T + 3, column=mS + i, value=m).font = F(color='808080', italic=True)
+    r = T + 6
+    ws.cell(row=r, column=2, value='Overall ABC class by value (all pharmacies combined)').font = F(bold=True, color=NAVY, size=11)
     r += 1
     header(ws, r, ['Class', 'Items', 'Sale value (Rs)', 'Share of value'], start=2, height=30)
     r += 1
     c0 = r
-    for lab in ['Fast', 'Medium', 'Slow']:
+    for lab in ['A', 'B', 'C']:
         ws.cell(row=r, column=2, value=lab)
         ws.cell(row=r, column=3, value=f'=COUNTIFS({ro(oK)},$B{r})')
         ws.cell(row=r, column=4, value=f'=SUMIFS({ro(oV)},{ro(oK)},$B{r})')
@@ -348,7 +396,40 @@ def write_fastslow(C, d):
         r += 1
     total_row(ws, r, 'Total', {c: f'=SUM({L(c)}{c0}:{L(c)}{r-1})' for c in range(3, 6)}, first_col=2)
     box(ws, c0, r, 2, 5, {3: '#,##0', 4: '#,##0', 5: '0.0%'}, bold_last=True)
-    r += 2
+    r += 3
+    ws.cell(row=r, column=2, value='Overall movement class by frequency (all pharmacies combined)').font = F(bold=True, color=NAVY, size=11)
+    r += 1
+    header(ws, r, ['Class', 'Items', 'Sale value (Rs)', 'Share of value'], start=2, height=30)
+    r += 1
+    m0r = r
+    for lab in ['Fast', 'Medium', 'Slow', 'Non-moving']:
+        ws.cell(row=r, column=2, value=lab)
+        ws.cell(row=r, column=3, value=f'=COUNTIFS({ro(oM)},$B{r})')
+        ws.cell(row=r, column=4, value=f'=SUMIFS({ro(oV)},{ro(oM)},$B{r})')
+        ws.cell(row=r, column=5, value=f'=IF($D${m0r+4}=0,0,D{r}/$D${m0r+4})')
+        r += 1
+    total_row(ws, r, 'Total', {c: f'=SUM({L(c)}{m0r}:{L(c)}{r-1})' for c in range(3, 6)}, first_col=2)
+    box(ws, m0r, r, 2, 5, {3: '#,##0', 4: '#,##0', 5: '0.0%'}, bold_last=True)
+    r += 3
+    for ttl, kind in (('ABC class against movement class: number of items', 'n'), ('ABC class against movement class: sale value (Rs)', 'v')):
+        ws.cell(row=r, column=2, value=ttl).font = F(bold=True, color=NAVY, size=11)
+        r += 1
+        header(ws, r, ['ABC \\ Movement', 'Fast', 'Medium', 'Slow', 'Non-moving', 'Total'], start=2, height=28)
+        r += 1
+        x0 = r
+        for ab in ['A', 'B', 'C']:
+            ws.cell(row=r, column=2, value=ab)
+            for j, mv in enumerate(['Fast', 'Medium', 'Slow', 'Non-moving']):
+                col = L(3 + j)
+                if kind == 'n':
+                    ws.cell(row=r, column=3 + j, value=f'=COUNTIFS({ro(oK)},$B{r},{ro(oM)},{col}${x0-1})')
+                else:
+                    ws.cell(row=r, column=3 + j, value=f'=SUMIFS({ro(oV)},{ro(oK)},$B{r},{ro(oM)},{col}${x0-1})')
+            ws.cell(row=r, column=7, value=f'=SUM(C{r}:F{r})')
+            r += 1
+        total_row(ws, r, 'Total', {c: f'=SUM({L(c)}{x0}:{L(c)}{r-1})' for c in range(3, 8)}, first_col=2)
+        box(ws, x0, r, 2, 7, {c: '#,##0' for c in range(3, 8)}, bold_last=True)
+        r += 3
     ws.cell(row=r, column=2, value='Trend flag (all pharmacies combined, items)').font = F(bold=True, color=NAVY, size=11)
     r += 1
     header(ws, r, ['Flag', 'Items', 'Sale value (Rs)'], start=2, height=26)
@@ -363,15 +444,17 @@ def write_fastslow(C, d):
     box(ws, t0, r, 2, 4, {3: '#,##0', 4: '#,##0'}, bold_last=True)
     note_block(ws, r + 3, [
         'Net quantity and value = sales minus returns (returns are negative in the source files). Value is the gross sale value before discount.',
-        'Movement class is a value-based ABC: Fast = items that make up the first 80% of sale value, Medium = the next 15%, Slow = the last 5% and any item with no net sales. Pharmacy classes are within each pharmacy.',
-        'Trend compares the later months with the earlier months of the data period (equal numbers of months; the middle month is ignored if the count is odd). With one month of data there is no trend.',
+        'ABC class is by sale value at selling price (usage value): A = items that make up the first 80% of sale value, B = the next 15%, C = the last 5% and any item with no net sales. Pharmacy classes are within each pharmacy. It is not by stock value, which needs a stock-on-hand file.',
+        'Movement class is by frequency: share of days in the period with at least one sale (returns never add a selling day). Fast = at or above the Fast input, Medium = at or above the Medium input, otherwise Slow. Non-moving = no net sales over the period (dead stock with no sales at all is Report 2). Days in period is the calendar days of the months used; a pharmacy that opened or closed inside the period will look slower.',
+        'Movement is measured by how often an item sells, not by stock turnover. Turnover and days of stock need stock on hand, which is not in the data.',
+        'Trend compares the later months with the earlier months of the data period (equal numbers of months; the middle month is ignored if the count is odd). With one month of data there is no trend. Stopped = sales in the earlier half but none in the later half.',
         'Quantities are summed in the units the system records (mostly NOS). A few items are sold per pack, vial or bottle.'], col=2, width=14)
-    widths(ws, [2, 44, 12, 16, 11, 11, 11, 13, 11, 11] + [15] * n)
+    widths(ws, [2, 44, 12, 16, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11] + [15] * n + [16])
     if n >= 2:
         ln = LineChart()
         ln.title = 'Net sale value by month, all pharmacies (Rs)'
-        ln.add_data(Reference(ws, min_col=11, max_col=lastc, min_row=T), from_rows=True, titles_from_data=False)
-        ln.set_categories(Reference(ws, min_col=11, max_col=lastc, min_row=T + 3))
+        ln.add_data(Reference(ws, min_col=mS, max_col=lastc, min_row=T), from_rows=True, titles_from_data=False)
+        ln.set_categories(Reference(ws, min_col=mS, max_col=lastc, min_row=T + 3))
         ln.legend = None
         ln.series[0].smooth = False
         ln.roundedCorners = False
@@ -380,12 +463,13 @@ def write_fastslow(C, d):
         ln.y_axis.numFmt = '#,##0'
         ln.height = 8
         ln.width = 16
-        ws.add_chart(ln, f'H{T+5}')
+        ws.add_chart(ln, f'I{T+6}')
     notes_sheet(wb, [f'Source: sales files, {C["label"]}. Lines dated outside the months used are excluded.',
                      'Pharmacy comes from the Stock Point value and the pharmacy_master.csv mapping.',
                      'Duplicate lines are kept (they could be genuine repeat entries).',
-                     'Value is at sale rate before discount. Purchase cost is not in the data, so margin cannot be shown.'])
-    path = os.path.join(C['outdir'], f'Report_1_Fast_Slow_Moving_{C["tag"]}.xlsx')
+                     'Value is at sale rate before discount. Purchase cost is not in the data, so margin cannot be shown.',
+                     f'Days with sales = distinct calendar dates with at least one sale line (Qty > 0). Days in period = {PDAYS}. Settings: movement_fast_min_day_share = {FASTT:g}, movement_medium_min_day_share = {MEDT:g}.'])
+    path = os.path.join(C['outdir'], f'Report_1_ABC_Fast_Slow_Moving_{C["tag"]}.xlsx')
     finish(wb, path)
     return path
 

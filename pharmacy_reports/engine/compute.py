@@ -95,8 +95,19 @@ def compute_nm(C):
 
 
 # ------------------------------------------------------------------ REPORT 1
+def movement_class(net_qty, days, pdays, fast_min, medium_min):
+    """Movement by frequency: share of days in the period with at least one sale.
+    Non-moving = no net sales (net qty <= 0) or no selling day."""
+    q = np.asarray(net_qty, dtype=float)
+    d = np.asarray(days, dtype=float)
+    share = d / pdays if pdays else np.zeros_like(d)
+    return np.select([(q <= 0) | (d == 0), share >= fast_min, share >= medium_min],
+                     ['Non-moving', 'Fast', 'Medium'], default='Slow')
+
+
 def compute_fastslow(C):
-    """Item x pharmacy and item-overall movement tables (ABC class), plus declining items."""
+    """Report 1: item x pharmacy and item-overall tables with ABC class (by value) and
+    movement class (by frequency of selling days), plus declining items."""
     s, cfg, months, ML, order = C['s'], C['cfg'], C['months'], C['ML'], C['order']
     n = len(months)
     ear, lat = halves(n)
@@ -104,20 +115,32 @@ def compute_fastslow(C):
     attr = s.sort_values('dt').groupby('Item Cd').agg(Name=('Item Name', 'last'), Group=('Group Name', 'last'), Cls=('Class Name', 'last'))
     q = s.pivot_table(index=['Pharmacy', 'Item Cd'], columns='Month', values='Qty', aggfunc='sum', fill_value=0).reindex(columns=months, fill_value=0)
     v = s.groupby(['Pharmacy', 'Item Cd'])['Sale Val'].sum().rename('Val')
+    # selling days: distinct calendar dates with a sale line (Qty > 0); returns never add a day
+    sold = s.loc[s.Qty > 0, ['Pharmacy', 'Item Cd']].assign(_d=s.loc[s.Qty > 0, 'dt'].dt.normalize())
+    ip_days = sold.groupby(['Pharmacy', 'Item Cd'])['_d'].nunique().rename('Days')
+    ov_days = sold.groupby('Item Cd')['_d'].nunique().rename('Days')
+    PDAYS = int(sum(pd.Period(m).days_in_month for m in months))
+    FASTT = float(cfg.get('movement_fast_min_day_share', 0.50))
+    MEDT = float(cfg.get('movement_medium_min_day_share', 0.10))
     ip = q.join(v).reset_index()
     ip = ip[(ip[months].sum(axis=1) != 0) | (ip.Val != 0)].copy().join(attr, on='Item Cd')
+    ip = ip.join(ip_days, on=['Pharmacy', 'Item Cd'])
+    ip['Days'] = ip['Days'].fillna(0).astype(int)
     ip['City'] = ip.Pharmacy.str.split(' | ', regex=False).str[0]
     ip = ip.sort_values(['Pharmacy', 'Val'], ascending=[True, False]).reset_index(drop=True)
     pos = ip.Val.clip(lower=0)
     cum = pos.groupby(ip.Pharmacy).cumsum() / pos.groupby(ip.Pharmacy).transform('sum').clip(lower=1)
-    ip['Class'] = np.where(cum <= 0.80, 'Fast', np.where(cum <= 0.95, 'Medium', 'Slow'))
-    ip.loc[ip.Val <= 0, 'Class'] = 'Slow'
+    ip['Class'] = np.where(cum <= 0.80, 'A', np.where(cum <= 0.95, 'B', 'C'))  # ABC class by value
+    ip.loc[ip.Val <= 0, 'Class'] = 'C'
+    ip['Move'] = movement_class(ip[months].sum(axis=1), ip.Days, PDAYS, FASTT, MEDT)
     ip['po'] = ip.Pharmacy.map({p: i for i, p in enumerate(order)}).fillna(999)
     ip = ip.sort_values(['po', 'Val'], ascending=[True, False]).reset_index(drop=True)
     oq = s.pivot_table(index='Item Cd', columns='Month', values='Qty', aggfunc='sum', fill_value=0).reindex(columns=months, fill_value=0)
     ov = s.groupby('Item Cd')['Sale Val'].sum().rename('Val')
     npharm = s.groupby('Item Cd')['Pharmacy'].nunique().rename('Pharm')
-    ov = oq.join(ov).join(npharm).join(attr).reset_index().sort_values('Val', ascending=False).reset_index(drop=True)
+    ov = oq.join(ov).join(npharm).join(attr).join(ov_days).reset_index().sort_values('Val', ascending=False).reset_index(drop=True)
+    ov['Days'] = ov['Days'].fillna(0).astype(int)
+    ov['Move'] = movement_class(ov[months].sum(axis=1), ov.Days, PDAYS, FASTT, MEDT)
     pm = s.pivot_table(index='Pharmacy', columns='Month', values='Sale Val', aggfunc='sum', fill_value=0).reindex(index=order, columns=months, fill_value=0)
     if h:
         dec = ov.copy()
@@ -126,7 +149,7 @@ def compute_fastslow(C):
         dec = dec[(dec.f > 0) & (dec.Val >= cfg['declining_min_value']) & (dec.l / dec.f - 1 <= -cfg['declining_min_drop'])].sort_values('Val', ascending=False)
     else:
         dec = ov.iloc[0:0]
-    return dict(ip=ip, ov=ov, pm=pm, dec=dec)
+    return dict(ip=ip, ov=ov, pm=pm, dec=dec, PDAYS=PDAYS, FASTT=FASTT, MEDT=MEDT)
 
 
 # ------------------------------------------------------------------ REPORT 6 + 14
