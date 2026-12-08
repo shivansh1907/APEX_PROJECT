@@ -120,15 +120,84 @@ export interface Filters {
   month_to?: string
 }
 
+// ------------------------------------------------------------------ report tabs (one per Excel workbook)
+export type ReportKey = 'moving' | 'idle' | 'purchase_salt' | 'clinical'
+type Num = number | null
+
+export interface TableQuery { filters?: Filters; limit?: number; offset?: number; sort?: string; desc?: boolean; search?: string; eq?: string[] }
+export interface TablePage { table: string; columns: string[]; total: number; limit: number; offset: number; rows: Record<string, unknown>[] }
+
+export interface MovingReport {
+  available: boolean
+  v4?: boolean
+  scope?: 'overall' | 'pharmacy'
+  by_pharmacy?: { pharmacy: string; city: string; items: number; value: number; a: number; b: number; c: number; fast: number; medium: number; slow: number; non_moving: number; declining: number; rising: number; stopped: number }[]
+  matrix?: { abc_class: string; movement_class: string; items: number; value: number }[]
+  trend?: { trend_flag: string; items: number; value: number }[]
+  period_days?: number
+  fast_min?: number
+  medium_min?: number
+  declining?: number
+}
+
+export interface IdleReport {
+  available: boolean
+  near_expiry_days?: number
+  kpis?: { idle_value: number; idle_lines: number; items: number; expired_value: number; near_expiry_value: number; near_expiry_lines: number; transfer_value?: number; transfer_lines?: number; same_city_value?: number }
+  by_pharmacy?: { pharmacy: string; city: string; lines: number; value: number; expired_value: Num; near_expiry_value: Num; transferable_value: Num }[]
+  buckets?: { bucket: string; lines: number; value: number }[]
+  options?: { option: string; lines: number; value: number }[]
+}
+
+export interface PurchaseSaltReport {
+  available: boolean
+  have_grn: boolean
+  kpis?: { value: Num; lines: number; grns: number; items: number; qty: Num; bonus_units: Num }
+  by_city?: { city: string; value: number; grns: number; lines: number; bonus_units: number }[]
+  by_month?: { month: string; value: number }[]
+  by_group?: { group_name: string; value: number; lines: number }[]
+  salt_kpis?: { salts: number; value: number; salts_80: number }
+  top_salts: { salt: string; value: number; qty: number; items: number }[]
+}
+
+export interface ClinicalReport {
+  available: boolean
+  kpis: { sales_value: number; antibiotic_value: number; antibiotic_share: Num; other_ai_value: number; admissions: number; admissions_with_antibiotic: number; pct_with_antibiotic: Num; generic_value: number; branded_value: number; generic_share: Num; generic_savings?: number; savings_pairs?: number }
+  by_pharmacy: { pharmacy: string; city: string; sales_value: Num; antibiotic_value: Num; other_ai_value: Num; generic_value: Num; branded_value: Num; admissions: Num; admissions_with_antibiotic: Num; pct_with_antibiotic: Num; value_per_admission: Num }[]
+  classes: { class_name: string; anti_infective: string; value: number; qty: number }[]
+}
+
+/** An API call that failed: keeps the address and status so the page and console can show them. */
+export class ApiError extends Error {
+  status: number
+  path: string
+  constructor(path: string, status: number, msg: string) {
+    super(msg)
+    this.name = 'ApiError'
+    this.status = status
+    this.path = path
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, init)
+  const method = init?.method ?? 'GET'
+  let r: Response
+  try {
+    r = await fetch(path, init)
+  } catch (e) {
+    const err = new ApiError(path, 0, `Could not reach the dashboard server (${String(e)}). Is Start_Dashboard.bat still running?`)
+    console.error(`[api] ${method} ${path} failed:`, err.message)
+    throw err
+  }
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`
     try {
       const j = await r.json()
       if (j.detail) msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
     } catch { /* not JSON */ }
-    throw new Error(msg)
+    const err = new ApiError(path, r.status, msg)
+    console.error(`[api] ${method} ${path} -> ${r.status}:`, msg)
+    throw err
   }
   return r.json() as Promise<T>
 }
@@ -141,6 +210,7 @@ function qs(f: Filters) {
 }
 
 export const api = {
+  health: () => req<{ ok: boolean; code_changed?: boolean }>('/api/health'),
   newUpload: () => req<Upload>('/api/uploads', { method: 'POST' }),
   getUpload: (id: string) => req<Upload>(`/api/uploads/${id}`),
   addFiles: (id: string, files: File[], role: 'main' | 'nm_prev') => {
@@ -159,6 +229,16 @@ export const api = {
   run: (id: string) => req<Run>(`/api/runs/${id}`),
   filters: (id: string) => req<RunFilters>(`/api/runs/${id}/filters`),
   overview: (id: string, f: Filters) => req<Overview>(`/api/runs/${id}/overview${qs(f)}`),
+  reportSummary: <T,>(id: string, key: ReportKey, f: Filters) => req<T>(`/api/runs/${id}/report/${key}${qs(f)}`),
+  table: (id: string, name: string, o: TableQuery) => {
+    const p = new URLSearchParams(qs(o.filters ?? {}).slice(1))
+    p.set('limit', String(o.limit ?? 25))
+    p.set('offset', String(o.offset ?? 0))
+    if (o.sort) { p.set('sort', o.sort); p.set('desc', String(o.desc ?? true)) }
+    if (o.search) p.set('search', o.search)
+    ;(o.eq ?? []).forEach((e) => p.append('eq', e))
+    return req<TablePage>(`/api/runs/${id}/tables/${name}?${p}`)
+  },
   reports: (id: string) => req<{ name: string; size: number }[]>(`/api/runs/${id}/reports`),
   reportUrl: (id: string, name: string) => `/api/runs/${id}/reports/${encodeURIComponent(name)}`,
   eventsUrl: (id: string) => `/api/runs/${id}/events`,

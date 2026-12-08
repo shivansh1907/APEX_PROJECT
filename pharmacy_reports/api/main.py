@@ -24,13 +24,30 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
-from engine.config import load_settings, load_master, CACHE_DIR
+from engine.config import load_settings, load_master, file_cache_dir
 from engine.loaders import inspect_file, is_excel
 from . import uploads, queries
 from .jobs import jobs
 from .paths import FRONTEND_DIST, run_dir, safe_id
 
 _inspect_pool: Optional[ProcessPoolExecutor] = None
+
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _code_stamp():
+    """Latest change time of the server's Python code. If it moves after start-up, the running
+    server is older than the code on disk and must be restarted."""
+    t = 0.0
+    for sub in ('api', 'engine'):
+        d = os.path.join(_HERE, sub)
+        for n in os.listdir(d):
+            if n.endswith('.py'):
+                t = max(t, os.path.getmtime(os.path.join(d, n)))
+    return t
+
+
+_STARTED_CODE = _code_stamp()
 
 
 @asynccontextmanager
@@ -75,7 +92,7 @@ def _open_run(rid):
 # ------------------------------------------------------------------ general
 @app.get('/api/health')
 def health():
-    return {'ok': True}
+    return {'ok': True, 'code_changed': _code_stamp() > _STARTED_CODE}
 
 
 @app.get('/api/settings')
@@ -126,7 +143,19 @@ async def add_files(uid: str, files: List[UploadFile] = File(...), role: str = F
                 size += len(chunk)
         saved.append((name, path, size))
     loop = asyncio.get_running_loop()
-    infos = await asyncio.gather(*[loop.run_in_executor(_inspect_pool, inspect_file, path, CACHE_DIR) for _, path, _ in saved])
+    cache = file_cache_dir()
+    keep_in_memory = cache is None  # file cache off: hold the data in memory until the run instead
+    got = await asyncio.gather(*[loop.run_in_executor(_inspect_pool, inspect_file, path, cache, keep_in_memory)
+                                 for _, path, _ in saved])
+    infos = []
+    for (_, path, _), g in zip(saved, got):
+        if keep_in_memory:
+            info, df = g
+            if df is not None:
+                uploads.remember(uid, path, df)
+        else:
+            info = g
+        infos.append(info)
     cards = [uploads.make_card(uid, role, name, size, info) for (name, _, size), info in zip(saved, infos)]
     st = uploads.add_cards(uid, cards)
     return {'added': cards, 'skipped': skipped, 'summary': uploads.summary(st)}
@@ -151,7 +180,8 @@ def process(uid: str, opts: ProcessOptions):
     st = _upload_or_404(uid)
     if not uploads.summary(st)['ready']:
         raise HTTPException(400, 'Add at least one sales file before running.')
-    rid = jobs.submit(uid, uploads.sources(uid), months=opts.months or None, asof=opts.asof, label=opts.label)
+    rid = jobs.submit(uid, uploads.sources(uid), months=opts.months or None, asof=opts.asof, label=opts.label,
+                      preloaded=uploads.in_memory(uid))
     return {'run_id': rid}
 
 
@@ -237,13 +267,27 @@ def run_overview(rid: str, city: Optional[List[str]] = Query(None), pharmacy: Op
         rd.close()
 
 
+@app.get('/api/runs/{rid}/report/{key}')
+def run_report(rid: str, key: str, city: Optional[List[str]] = Query(None), pharmacy: Optional[List[str]] = Query(None),
+               ip_op: Optional[str] = None, month_from: Optional[str] = None, month_to: Optional[str] = None):
+    """Summary numbers for one report tab: moving (Report 1), idle (2+3), purchase_salt (4+5), clinical (6+14)."""
+    if key not in queries.REPORTS:
+        raise HTTPException(404, f'Unknown report "{key}". Use one of: {", ".join(queries.REPORTS)}')
+    rd = _open_run(rid)
+    try:
+        return queries.REPORTS[key](rd, _filters(city, pharmacy, ip_op, month_from, month_to))
+    finally:
+        rd.close()
+
+
 @app.get('/api/runs/{rid}/tables/{name}')
 def run_table(rid: str, name: str, limit: int = 50, offset: int = 0, sort: Optional[str] = None, desc: bool = True,
               search: Optional[str] = None, city: Optional[List[str]] = Query(None), pharmacy: Optional[List[str]] = Query(None),
-              ip_op: Optional[str] = None, month_from: Optional[str] = None, month_to: Optional[str] = None):
+              ip_op: Optional[str] = None, month_from: Optional[str] = None, month_to: Optional[str] = None,
+              eq: Optional[List[str]] = Query(None)):
     rd = _open_run(rid)
     try:
-        return queries.table(rd, name, _filters(city, pharmacy, ip_op, month_from, month_to), limit, offset, sort, desc, search)
+        return queries.table(rd, name, _filters(city, pharmacy, ip_op, month_from, month_to), limit, offset, sort, desc, search, eq)
     except KeyError:
         raise HTTPException(404, f'No table "{name}" in this run. Available: {", ".join(rd.tables)}')
     finally:
@@ -260,7 +304,10 @@ The API is running: <a href="/docs">/docs</a>.</p></body>"""
 
 @app.get('/api/{rest:path}', include_in_schema=False)
 def api_not_found(rest: str):
-    raise HTTPException(404, 'Unknown API endpoint')
+    msg = f'Unknown API endpoint: /api/{rest}.'
+    if _code_stamp() > _STARTED_CODE:
+        msg += ' The dashboard server is running older code than the files on disk - close it and start Start_Dashboard.bat again.'
+    raise HTTPException(404, msg)
 
 
 @app.get('/{path:path}', include_in_schema=False)

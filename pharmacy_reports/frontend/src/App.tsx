@@ -4,7 +4,10 @@ import { AppStateProvider } from './lib/state'
 import Layout from './components/Layout'
 import OverviewPage from './pages/OverviewPage'
 import UploadPage from './pages/UploadPage'
-import ReportsPage from './pages/ReportsPage'
+import MovingPage from './pages/MovingPage'
+import IdlePage from './pages/IdlePage'
+import PurchasesPage from './pages/PurchasesPage'
+import ClinicalPage from './pages/ClinicalPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1, staleTime: 60_000 } },
@@ -19,7 +22,10 @@ export default function App() {
             <Route element={<Layout />}>
               <Route index element={<OverviewPage />} />
               <Route path="upload" element={<UploadPage />} />
-              <Route path="reports" element={<ReportsPage />} />
+              <Route path="moving" element={<MovingPage />} />
+              <Route path="idle" element={<IdlePage />} />
+              <Route path="purchases" element={<PurchasesPage />} />
+              <Route path="clinical" element={<ClinicalPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

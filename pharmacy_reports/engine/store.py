@@ -18,7 +18,13 @@ def _clean_for_parquet(df):
     df = df.copy()
     for c in df.columns:
         if df[c].dtype == object:
-            df[c] = df[c].map(lambda v: None if v is None or (isinstance(v, float) and np.isnan(v)) else str(v))
+            col = df[c]
+            missing = col.isna()
+            # whole-column work (was one Python call per value): text columns are kept as they are,
+            # mixed ones are turned into text; blanks stay empty
+            if pd.api.types.infer_dtype(col, skipna=True) != 'string':
+                col = col.astype(str)
+            df[c] = col.where(~missing, None)
     return df
 
 
@@ -73,7 +79,7 @@ def save_run_tables(C, R, folder):
         'manufacturer': s['Manufacturer'] if 'Manufacturer' in s.columns else None, 'batch': s['Batch#'],
         'qty': s.Qty, 'sale_rate': s['Sale Rate'], 'sale_val': s['Sale Val'], 'discount': s.Discount.fillna(0), 'net': s.Net,
         'anti_infective': np.where(s['Class Name'].isin(ab), 'Antibiotic', np.where(s['Class Name'].isin(oth), 'Other anti-infective', '')),
-        'category': s['Group Name'].map(lambda x: gmap.get(x, 'Other') if isinstance(x, str) else 'Other'),
+        'category': s['Group Name'].map(gmap).fillna('Other'),
     })
     _save(sales, folder, 'sales', saved)
 

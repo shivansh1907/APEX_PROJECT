@@ -1,0 +1,51 @@
+Method,Goal,Safety-stock rule,Setting,Average stock held (months of demand),Ran out (share of item-months with demand),Covered A / B / C
+"XGBoost (Tweedie, global)",90%,Same % for all,+170%,4.211214515011841,0.14413455397061956,91% / 90% / 80%
+"XGBoost (Tweedie, global)",90%,Forecast + z x sqrt(forecast),z = 3.5,4.904390888041971,0.19494712937335887,92% / 86% / 79%
+"XGBoost (Tweedie, global)",90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 3.5 / B 3.25 / C 3.75,4.882075265229118,0.19246327443048755,92% / 85% / 80%
+"XGBoost (Tweedie, global)",95%,Same % for all,+395%,6.6958278801897615,0.062309275424029524,96% / 95% / 89%
+"XGBoost (Tweedie, global)",95%,Forecast + z x sqrt(forecast),not reached,,,
+XGBoost trained on 3-month totals,90%,Same % for all,+195%,4.463570251300448,0.12962174437584273,91% / 91% / 81%
+XGBoost trained on 3-month totals,90%,Forecast + z x sqrt(forecast),z = 3.4,4.918902989740288,0.2014761195089064,92% / 86% / 78%
+XGBoost trained on 3-month totals,90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 3.25 / B 4.0 / C 3.5,4.872624508006514,0.1935277836917181,92% / 88% / 79%
+XGBoost trained on 3-month totals,95%,Same % for all,+445%,7.255689835923073,0.05382868497622596,95% / 96% / 90%
+XGBoost trained on 3-month totals,95%,Forecast + z x sqrt(forecast),not reached,,,
+Random forest,90%,Same % for all,+105%,3.9940380000940903,0.15680221417926335,92% / 89% / 80%
+Random forest,90%,Forecast + z x sqrt(forecast),z = 2.4,4.644941660188291,0.20587609112199276,93% / 86% / 79%
+Random forest,90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 2.25 / B 2.25 / C 2.75,4.5321922459804975,0.20041161024767581,92% / 85% / 80%
+Random forest,95%,Same % for all,+215%,5.44819480576371,0.07604144489390391,96% / 95% / 88%
+Random forest,95%,Forecast + z x sqrt(forecast),not reached,,,
+Ensemble (XGBoost + CatBoost + TSB),90%,Same % for all,+165%,4.157374514342769,0.15328933361720248,92% / 89% / 78%
+Ensemble (XGBoost + CatBoost + TSB),90%,Forecast + z x sqrt(forecast),z = 3.6,5.770205445828706,0.19867291178766588,93% / 86% / 78%
+Ensemble (XGBoost + CatBoost + TSB),90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 3.5 / B 3.5 / C 3.75,5.723739782616936,0.1976084025264353,93% / 85% / 78%
+Ensemble (XGBoost + CatBoost + TSB),95%,Same % for all,+360%,6.426771003388732,0.06607054148037754,96% / 96% / 88%
+Ensemble (XGBoost + CatBoost + TSB),95%,Forecast + z x sqrt(forecast),not reached,,,
+"CatBoost (Tweedie, global)",90%,Same % for all,+170%,4.198892710857777,0.13171527925626286,91% / 90% / 82%
+"CatBoost (Tweedie, global)",90%,Forecast + z x sqrt(forecast),z = 3.3,5.4063426889036865,0.1959051877084664,92% / 86% / 80%
+"CatBoost (Tweedie, global)",90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 3.25 / B 3.25 / C 3.25,5.380081831517018,0.19789227166276346,92% / 86% / 79%
+"CatBoost (Tweedie, global)",95%,Same % for all,+340%,6.250093486386883,0.0592931658505429,96% / 96% / 90%
+"CatBoost (Tweedie, global)",95%,Forecast + z x sqrt(forecast),not reached,,,
+"XGBoost (Tweedie, global) + bias correction",90%,Same % for all,+85%,4.203509276552538,0.14509261230572706,91% / 90% / 80%
+"XGBoost (Tweedie, global) + bias correction",90%,Forecast + z x sqrt(forecast),z = 1.6,4.081941355881766,0.1901213540557803,93% / 87% / 78%
+"XGBoost (Tweedie, global) + bias correction",90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 1.5 / B 1.75 / C 2.5,4.089039942508205,0.16439571357604144,92% / 87% / 82%
+"XGBoost (Tweedie, global) + bias correction",95%,Same % for all,+240%,6.7299901287843955,0.06025122418565042,96% / 96% / 90%
+"XGBoost (Tweedie, global) + bias correction",95%,Forecast + z x sqrt(forecast),z = 3.8,6.442896204272617,0.11262507983819459,97% / 92% / 86%
+"XGBoost (Tweedie, global) + bias correction",95%,"Forecast + z x sqrt(forecast), z by ABC class",z A 3.75 / B 4.0 / C 3.5,6.401276297426196,0.11620892768433752,97% / 92% / 85%
+Random forest + bias correction,90%,Same % for all,+80%,4.004771921562659,0.15541835213966362,92% / 89% / 80%
+Random forest + bias correction,90%,Forecast + z x sqrt(forecast),z = 1.7,4.301087197021987,0.20662124760485417,93% / 86% / 78%
+Random forest + bias correction,90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 1.5 / B 2.5 / C 2.25,4.309160620235599,0.18061173798878716,91% / 89% / 81%
+Random forest + bias correction,95%,Same % for all,+180%,5.56613148393104,0.0726704989000071,96% / 95% / 88%
+Random forest + bias correction,95%,Forecast + z x sqrt(forecast),not reached,,,
+Moving average 3m,90%,Same % for all,+205%,5.630459580670628,0.11294443261656377,93% / 93% / 82%
+Moving average 3m,90%,Forecast + z x sqrt(forecast),not reached,,,
+Moving average 3m,95%,Same % for all,not reached,,,
+Moving average 3m,95%,Forecast + z x sqrt(forecast),not reached,,,
+TSB,90%,Same % for all,+245%,5.449093183168805,0.18526009509616068,93% / 87% / 71%
+TSB,90%,Forecast + z x sqrt(forecast),not reached,,,
+TSB,95%,Same % for all,+480%,8.251330028429853,0.10244127457242211,97% / 94% / 81%
+TSB,95%,Forecast + z x sqrt(forecast),not reached,,,
+Best possible (knows the true average),90%,Same % for all,+55%,1.8912185988179273,0.24093392945851963,91% / 89% / 82%
+Best possible (knows the true average),90%,Forecast + z x sqrt(forecast),z = 1.4,2.0124479154444264,0.27201759988645235,92% / 87% / 81%
+Best possible (knows the true average),90%,"Forecast + z x sqrt(forecast), z by ABC class",z A 1.25 / B 1.5 / C 2.0,2.013166340212719,0.24732098502590305,91% / 88% / 84%
+Best possible (knows the true average),95%,Same % for all,+130%,2.58843761739863,0.12146050670640834,96% / 96% / 91%
+Best possible (knows the true average),95%,Forecast + z x sqrt(forecast),z = 2.9,2.9159752876944682,0.16900858704137392,97% / 92% / 88%
+Best possible (knows the true average),95%,"Forecast + z x sqrt(forecast), z by ABC class",z A 2.25 / B 4.0 / C 4.0,2.695941112320428,0.1377120147611951,96% / 94% / 91%

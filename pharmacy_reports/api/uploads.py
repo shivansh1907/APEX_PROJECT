@@ -106,12 +106,39 @@ def remove_file(uid, fid):
             p = target_path(uid, c['role'], c['name'])
             if os.path.exists(p):
                 os.remove(p)
+            forget(uid, p)
         _write(uid, st)
         return c is not None
 
 
 def delete_upload(uid):
+    forget(uid)
     shutil.rmtree(upload_dir(uid), ignore_errors=True)
+
+
+# ------------------------------------------------------------------ files kept in memory
+# With "keep_file_cache": false nothing is written to the .cache folder. Each file is read once
+# when it is uploaded and its data is kept here, in the server's memory, until the run finishes.
+_mem = {}  # upload id -> {file path: DataFrame}
+_mem_lock = threading.Lock()
+
+
+def remember(uid, path, df):
+    with _mem_lock:
+        _mem.setdefault(uid, {})[os.path.normcase(os.path.abspath(path))] = df
+
+
+def in_memory(uid):
+    with _mem_lock:
+        return dict(_mem.get(uid, {}))
+
+
+def forget(uid, path=None):
+    with _mem_lock:
+        if path is None:
+            _mem.pop(uid, None)
+        elif uid in _mem:
+            _mem[uid].pop(os.path.normcase(os.path.abspath(path)), None)
 
 
 def summary(st):

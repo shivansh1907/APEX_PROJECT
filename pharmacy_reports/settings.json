@@ -1,4 +1,6 @@
 {
+  "keep_file_cache": true,
+  "delete_uploads_after_run": true,
   "near_expiry_days": 180,
   "trend_threshold": 0.30,
   "movement_fast_min_day_share": 0.50,

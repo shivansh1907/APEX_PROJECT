@@ -14,6 +14,12 @@ def load_settings(path=SETTINGS_PATH):
         return json.load(f)
 
 
+def file_cache_dir(cfg=None):
+    """The file cache folder, or None when settings.json has "keep_file_cache": false."""
+    cfg = cfg if cfg is not None else load_settings()
+    return CACHE_DIR if cfg.get('keep_file_cache', True) else None
+
+
 def load_master(path=MASTER_PATH):
     """Returns ({stock point: (city, pharmacy)}, [stock points in file order])."""
     m = pd.read_csv(path, dtype=str).fillna('')

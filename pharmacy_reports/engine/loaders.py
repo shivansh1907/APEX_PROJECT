@@ -63,7 +63,10 @@ def file_hash(path):
 
 
 def load_cached(path, cache_dir):
-    """Read a file, keeping a pickle copy keyed by its contents for fast re-runs and re-uploads."""
+    """Read a file, keeping a pickle copy keyed by its contents for fast re-runs and re-uploads.
+    cache_dir None = file cache switched off (settings: keep_file_cache): just read the file."""
+    if not cache_dir:
+        return read_any(path)
     os.makedirs(cache_dir, exist_ok=True)
     key = f"{CACHE_VERSION}_{file_hash(path)}.pkl"
     cp = os.path.join(cache_dir, key)
@@ -102,9 +105,10 @@ def is_excel(name):
     return n.lower().endswith(('.xlsx', '.xls', '.xlsb')) and not n.startswith('~$')
 
 
-def scan_inputs(inp, cache_dir, workers, on_file=None):
+def scan_inputs(inp, cache_dir, workers, on_file=None, preloaded=None):
     """inp: a folder, or a list of (folder_or_file, is_previous_nm_list) pairs.
-    on_file(done, total, relative_path, error) is called after each file is read."""
+    on_file(done, total, relative_path, error) is called after each file is read.
+    preloaded: {path: DataFrame} already read (kept in memory at upload when the file cache is off)."""
     roots = [(inp, False)] if isinstance(inp, str) else list(inp)
     files = []
     prev_flag = {}
@@ -127,12 +131,25 @@ def scan_inputs(inp, cache_dir, workers, on_file=None):
         raise EngineError(f'No Excel files found in {inp}. Put the month\'s exports there and run again.')
     log(f'Reading {len(files)} files (large files can take a few minutes the first time)...')
     res = []
-    with Pool(min(workers, len(files))) as pool:
-        for path, df, err in pool.imap_unordered(_worker, [(f, cache_dir) for f in files]):
-            res.append((path, df, err))
-            log(f'  read {os.path.relpath(path, inp)}' + (f'  FAILED: {err}' if err else ''))
-            if on_file:
-                on_file(len(res), len(files), os.path.relpath(path, inp), err)
+    pre = {os.path.normcase(os.path.abspath(k)): v for k, v in (preloaded or {}).items()}
+
+    def got(path, df, err):
+        res.append((path, df, err))
+        log(f'  read {os.path.relpath(path, inp)}' + (f'  FAILED: {err}' if err else ''))
+        if on_file:
+            on_file(len(res), len(files), os.path.relpath(path, inp), err)
+
+    to_read = []
+    for f in files:
+        df = pre.get(os.path.normcase(os.path.abspath(f)))
+        if df is not None:
+            got(f, df, None)
+        else:
+            to_read.append(f)
+    if to_read:
+        with Pool(min(workers, len(to_read))) as pool:
+            for path, df, err in pool.imap_unordered(_worker, [(f, cache_dir) for f in to_read]):
+                got(path, df, err)
     out = {'sales': [], 'grn': [], 'nm': [], 'nm_prev': []}
     problems = []
     for path, df, err in sorted(res, key=lambda x: x[0]):
@@ -153,23 +170,33 @@ def scan_inputs(inp, cache_dir, workers, on_file=None):
     return out, problems
 
 
-def inspect_file(path, cache_dir):
+def inspect_file(path, cache_dir, return_data=False):
     """Quick description of one uploaded file for the upload screen. Also warms the cache,
-    so the full run later does not need to read it again. Safe to run in a worker process."""
+    so the full run later does not need to read it again. Safe to run in a worker process.
+    return_data: also hand back the data itself -> (info, DataFrame or None); used when the file
+    cache is off, so the server keeps it in memory until the run instead of on disk."""
+    if return_data:
+        info, df = _inspect(path, cache_dir)
+        return info, (df if not info['error'] else None)
+    return _inspect(path, cache_dir)[0]
+
+
+def _inspect(path, cache_dir):
     from .prep import to_dt
     info = {'kind': None, 'rows': 0, 'stock_points': [], 'months': [], 'locations': [], 'error': None}
     try:
         df = load_cached(path, cache_dir)
     except Exception as e:
         info['error'] = f'Could not be read: {e!r}'
-        return info
+        return info, None
+    raw = df
     if 'stp' in df.columns:
         df = df.rename(columns={'stp': 'Stock Point'}) if 'Stock Point' not in df.columns else df
     kind = classify(df)
     info['kind'] = kind
     if kind is None:
         info['error'] = 'Columns not recognised (needs "Bill Dt" for sales, "Grn Dt" for GRN, or "Ageing" + "OnHand Qty" for non-moving)'
-        return info
+        return info, raw
     if kind == 'sales':
         dt = to_dt(df['Bill Dt'])
         ok = dt.notna()
@@ -188,4 +215,4 @@ def inspect_file(path, cache_dir):
         info['rows'] = int(ok.sum())
         if 'StockPoint Name' in df.columns:
             info['stock_points'] = sorted(df.loc[ok, 'StockPoint Name'].dropna().astype(str).str.strip().unique().tolist())
-    return info
+    return info, raw

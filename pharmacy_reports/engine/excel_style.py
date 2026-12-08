@@ -12,8 +12,36 @@ _thin = Side(style='thin', color='BFBFBF')
 BORDER = Border(top=_thin, bottom=_thin, left=_thin, right=_thin)
 
 
+class _SharedFont(Font):
+    """A Font that is never changed after it is made, so its hash is worked out once.
+    openpyxl hashes the font on every `cell.font = ...` to find it in the workbook's style list;
+    for a normal Font that rebuilds the hash from all its fields each time, which was most of the
+    time spent writing the workbooks (380,000+ cells in Report 1)."""
+
+    def __hash__(self):
+        h = self.__dict__.get('_shared_hash')
+        if h is None:
+            h = Font.__hash__(self)
+            self.__dict__['_shared_hash'] = h
+        return h
+
+
+# openpyxl builds each style class's list of fields from that class's own body, so a subclass
+# must take Font's lists, or its fonts are saved empty.
+for _k in ('__attrs__', '__elements__', '__nested__', '__namespaced__'):
+    setattr(_SharedFont, _k, getattr(Font, _k))
+
+_FONTS = {}
+
+
 def F(**k):
-    return Font(name='Arial', size=k.pop('size', 10), **k)
+    """Arial font, size 10 unless given. The same look always returns the same (shared) object."""
+    key = tuple(sorted(k.items()))
+    f = _FONTS.get(key)
+    if f is None:
+        kk = dict(k)
+        f = _FONTS[key] = _SharedFont(name='Arial', size=kk.pop('size', 10), **kk)
+    return f
 
 
 def title(ws, text, sub=None):

@@ -10,8 +10,7 @@ import { Button, Notice, ProgressBar, Spinner } from './ui'
 const STAGES = [
   { key: 'reading', label: 'Reading files' },
   { key: 'preparing', label: 'Cleaning data' },
-  { key: 'reports', label: 'Building reports' },
-  { key: 'storing', label: 'Preparing dashboard' },
+  { key: 'reports', label: 'Building reports and dashboard' },
   { key: 'done', label: 'Done' },
 ]
 
@@ -82,7 +81,7 @@ export default function RunProgress({ runId, onClose }: { runId: string; onClose
       {finished && (
         <div className="flex flex-wrap gap-2">
           <Link to="/"><Button><LayoutDashboard size={16} /> Open the dashboard</Button></Link>
-          <Link to="/reports"><Button variant="secondary">Download Excel reports</Button></Link>
+          <Link to="/moving"><Button variant="secondary">See the reports</Button></Link>
           <Button variant="ghost" onClick={onClose}>Process another month</Button>
         </div>
       )}

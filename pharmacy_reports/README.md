@@ -90,6 +90,14 @@ TROUBLESHOOTING
    message to whoever maintains this tool.
  - The .cache folder stores a fast copy of files already read, matched by file
    contents, so uploading the same file again is quick. It is safe to delete;
-   it stays on your laptop.
+   it stays on your laptop. It is only used when settings.json has
+   "keep_file_cache": true. With false (the default now) nothing is stored
+   there: each file is read once at upload and held in memory until the run ends.
+ - "delete_uploads_after_run": true (default) deletes the uploaded copies in
+   data/uploads once a run finishes. They are kept if the run fails, so you can
+   fix the files and run again.
+ - A section says "Could not load this section": the message underneath says
+   why. If the dashboard was updated, close its window and start
+   Start_Dashboard.bat again (a yellow banner also says when this is needed).
  - Reading large Excel files is much faster with python-calamine installed
    (pip install python-calamine). Without it the tool still works, just slower.

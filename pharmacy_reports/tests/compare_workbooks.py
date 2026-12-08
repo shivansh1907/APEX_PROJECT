@@ -2,13 +2,22 @@
 
     python tests/compare_workbooks.py <expected_folder> <actual_folder>
 
-Compares every workbook's sheet names, cell values / formulas, number formats, merged
+Compares every workbook's sheet names, cell values / formulas, number formats, cell styles
+(font, fill, border, alignment), merged
 cells, column widths and chart count, plus the Data_Check text (ignoring the run-date line).
 Exit code 0 = identical.
 """
 import os
 import sys
 from openpyxl import load_workbook
+
+
+def style(c):
+    f = c.font
+    return (f.name, f.sz, f.b, f.i, f.u, f.color.rgb if f.color is not None else None,
+            c.fill.fill_type, c.fill.fgColor.rgb, c.border.left.style, c.border.right.style,
+            c.border.top.style, c.border.bottom.style, c.alignment.horizontal, c.alignment.vertical,
+            c.alignment.wrap_text)
 
 
 def cmp_book(a, b, out):
@@ -20,15 +29,21 @@ def cmp_book(a, b, out):
         sa, sb = wa[name], wb[name]
         if (sa.max_row, sa.max_column) != (sb.max_row, sb.max_column):
             out.append(f'{name}: size {sa.max_row}x{sa.max_column} vs {sb.max_row}x{sb.max_column}')
-        n = 0
+        n = ns = 0
         for ra, rb in zip(sa.iter_rows(), sb.iter_rows()):
             for ca, cb in zip(ra, rb):
                 if ca.value != cb.value or ca.number_format != cb.number_format:
                     n += 1
                     if n <= 5:
                         out.append(f'{name}!{ca.coordinate}: {ca.value!r} [{ca.number_format}] vs {cb.value!r} [{cb.number_format}]')
+                elif style(ca) != style(cb):
+                    ns += 1
+                    if ns <= 3:
+                        out.append(f'{name}!{ca.coordinate}: style {style(ca)} vs {style(cb)}')
         if n > 5:
             out.append(f'{name}: {n} differing cells in total')
+        if ns > 3:
+            out.append(f'{name}: {ns} cells with different formatting in total')
         if sorted(map(str, sa.merged_cells.ranges)) != sorted(map(str, sb.merged_cells.ranges)):
             out.append(f'{name}: merged cells differ')
         if len(sa._charts) != len(sb._charts):

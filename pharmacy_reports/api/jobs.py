@@ -13,6 +13,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from engine import run_pipeline, EngineError
+from engine.config import load_settings
+from . import uploads
 from .paths import RUNS_DIR, run_dir
 
 MAX_LOG = 400
@@ -74,7 +76,7 @@ class JobManager:
         return out
 
     # ---------------------------------------------------------- run
-    def submit(self, upload_id, sources, months=None, asof=None, label=None):
+    def submit(self, upload_id, sources, months=None, asof=None, label=None, preloaded=None):
         rid = datetime.now().strftime('r%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:4]
         os.makedirs(os.path.join(run_dir(rid), 'reports'))
         st = dict(id=rid, upload_id=upload_id, created=datetime.now().isoformat(timespec='seconds'),
@@ -83,10 +85,10 @@ class JobManager:
         with self.lock:
             self.live[rid] = st
         self._persist(st)
-        self.pool.submit(self._run, rid, sources, months, asof, label)
+        self.pool.submit(self._run, rid, sources, months, asof, label, preloaded)
         return rid
 
-    def _run(self, rid, sources, months, asof, label):
+    def _run(self, rid, sources, months, asof, label, preloaded=None):
         d = run_dir(rid)
         self._update(rid, status='running', stage='starting', pct=1, message='Starting')
         self._persist(self.live[rid])
@@ -94,7 +96,7 @@ class JobManager:
             res = run_pipeline(sources, os.path.join(d, 'reports'), months=months or None, asof=asof or None,
                                label=label or None, store_dir=os.path.join(d, 'tables'),
                                progress=lambda stage, pct, msg: self._update(rid, stage=stage, pct=pct, message=msg),
-                               on_log=lambda line: self._log(rid, line))
+                               on_log=lambda line: self._log(rid, line), preloaded=preloaded)
             status = 'done' if not res['failed'] else 'done_with_problems'
             self._update(rid, status=status, stage='done', pct=100, result=res,
                          message='Finished' if status == 'done' else 'Finished, but some parts failed: ' + ', '.join(res['failed']))
@@ -104,8 +106,32 @@ class JobManager:
             self._log(rid, traceback.format_exc())
             self._update(rid, status='failed', stage='failed', error=repr(e), message='Unexpected error - see the log')
         finally:
+            self._clean_up_upload(rid)
             self._update(rid, finished=datetime.now().isoformat(timespec='seconds'))
             self._persist(self.live[rid])
+
+    def _clean_up_upload(self, rid):
+        """After a run: free the files held in memory, and with "delete_uploads_after_run" delete the
+        uploaded copies. Kept when the run failed (so it can be fixed and run again) or when another
+        run of the same upload is still waiting."""
+        st = self.live[rid]
+        uid = st.get('upload_id')
+        if not uid:
+            return
+        with self.lock:
+            others = any(o is not st and o.get('upload_id') == uid and o['status'] in ('queued', 'running')
+                         for o in self.live.values())
+        if others:
+            return
+        uploads.forget(uid)
+        try:
+            delete = load_settings().get('delete_uploads_after_run', False)
+        except Exception:
+            delete = False
+        if delete and st['status'] in ('done', 'done_with_problems'):
+            uploads.delete_upload(uid)
+            self._log(rid, 'Uploaded files deleted (settings: delete_uploads_after_run).')
+            self._update(rid, upload_deleted=True)
 
 
 jobs = JobManager()

@@ -1,23 +1,24 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import clsx from 'clsx'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../lib/api'
+import { Notice } from './ui'
 import {
-  ArrowLeftRight, BarChart3, Download, FlaskConical, LayoutDashboard, Menu, Moon, Pill, Settings,
-  ShoppingCart, Sun, UploadCloud, X,
+  ArrowLeftRight, BarChart3, LayoutDashboard, LineChart, Menu, Moon, Pill, ShoppingCart, Sun, UploadCloud, X,
 } from 'lucide-react'
 import { useApp } from '../lib/state'
 import { dateTime } from '../lib/format'
 
-const NAV = [
+// One tab per Excel workbook; each tab shows that workbook's sheets as sub-tabs and offers the download.
+const NAV: { to: string; label: string; icon: typeof UploadCloud; hint?: string; soon?: string }[] = [
   { to: '/upload', label: 'Upload & Process', icon: UploadCloud },
   { to: '/', label: 'Overview', icon: LayoutDashboard },
-  { to: '/sales', label: 'Sales & Movement', icon: BarChart3, soon: true },
-  { to: '/idle', label: 'Idle Stock & Transfers', icon: ArrowLeftRight, soon: true },
-  { to: '/purchases', label: 'Purchases', icon: ShoppingCart, soon: true },
-  { to: '/salts', label: 'Salt Analysis', icon: FlaskConical, soon: true },
-  { to: '/clinical', label: 'Clinical', icon: Pill, soon: true },
-  { to: '/reports', label: 'Excel Reports', icon: Download },
-  { to: '/settings', label: 'Settings', icon: Settings, soon: true },
+  { to: '/moving', label: 'ABC & Fast / Slow Moving', icon: BarChart3, hint: 'Report 1' },
+  { to: '/idle', label: 'Idle Stock & Transfers', icon: ArrowLeftRight, hint: 'Reports 2, 3' },
+  { to: '/purchases', label: 'Purchases & Salts', icon: ShoppingCart, hint: 'Reports 4, 5' },
+  { to: '/clinical', label: 'Antibiotics & Generics', icon: Pill, hint: 'Reports 6, 14' },
+  { to: '/forecasting', label: 'Forecasting', icon: LineChart, soon: 'Phase 2' },
 ]
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -31,20 +32,24 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
       <ul className="flex-1 space-y-0.5 px-3">
-        {NAV.map(({ to, label, icon: Icon, soon }) => (
+        {NAV.map(({ to, label, icon: Icon, hint, soon }) => (
           <li key={to}>
             {soon ? (
-              <span className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/40" title="Coming in Phase 3">
+              <span className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/40"
+                title="Demand forecasting for purchase and transfer orders - planned for Phase 2">
                 <Icon size={18} />
                 <span className="flex-1">{label}</span>
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">Soon</span>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">{soon}</span>
               </span>
             ) : (
               <NavLink to={to} end onClick={onNavigate}
                 className={({ isActive }) => clsx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
                   isActive ? 'bg-white/15 font-medium text-white' : 'text-white/75 hover:bg-white/10 hover:text-white')}>
-                <Icon size={18} />
-                <span>{label}</span>
+                <Icon size={18} className="shrink-0" />
+                <span className="min-w-0 leading-tight">
+                  {label}
+                  {hint && <span className="block text-[11px] font-normal text-white/50">{hint}</span>}
+                </span>
               </NavLink>
             )}
           </li>
@@ -71,7 +76,7 @@ function RunPicker() {
   )
 }
 
-const TITLES: Record<string, string> = { '/': 'Overview', '/upload': 'Upload & Process', '/reports': 'Excel Reports' }
+const TITLES: Record<string, string> = Object.fromEntries(NAV.map((n) => [n.to, n.label]))
 
 export default function Layout() {
   const [open, setOpen] = useState(false)
@@ -106,9 +111,23 @@ export default function Layout() {
           </div>
         </header>
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-3 sm:p-5">
+          <ServerCheck />
           <Outlet />
         </main>
       </div>
     </div>
   )
+}
+
+/** Warns when the server can't be reached or runs older code than the files on disk. */
+function ServerCheck() {
+  const q = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 30_000, retry: 0, staleTime: 0 })
+  if (q.isError) return <div className="mb-3"><Notice level="error">The dashboard server is not responding: {String((q.error as Error).message)}</Notice></div>
+  if (q.data?.code_changed) return (
+    <div className="mb-3"><Notice level="warning">
+      The app was updated but the dashboard server is still running the old version, so some sections will fail to load.
+      Close the dashboard window and start <b>Start_Dashboard.bat</b> again.
+    </Notice></div>
+  )
+  return null
 }

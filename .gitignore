@@ -26,3 +26,6 @@ pharmacy_reports/frontend/node_modules/
 Thumbs.db
 .DS_Store
 ~$*
+
+# Training logs written by CatBoost during the forecast test
+catboost_info/

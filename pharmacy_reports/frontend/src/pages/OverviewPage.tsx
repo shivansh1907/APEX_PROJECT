@@ -3,7 +3,7 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import {
-  AlertTriangle, ArrowDownRight, ArrowLeftRight, ArrowUpRight, Lightbulb, Package, Pill, Sparkles, TrendingUp, UploadCloud,
+  AlertTriangle, ArrowDownRight, ArrowLeftRight, ArrowUpRight, FileText, Lightbulb, Package, Pill, Sparkles, TrendingUp, UploadCloud,
 } from 'lucide-react'
 import { api, type Overview, type Filters } from '../lib/api'
 import { money, moneyAxis, pct, signedPct, splitPharmacy } from '../lib/format'
@@ -19,6 +19,8 @@ export default function OverviewPage() {
     queryKey: ['overview', runId, filters], queryFn: () => api.overview(runId!, filters),
     enabled: !!runId, placeholderData: keepPreviousData,
   })
+  const filesQ = useQuery({ queryKey: ['reports', runId], queryFn: () => api.reports(runId!), enabled: !!runId })
+  const dataCheck = filesQ.data?.find((x) => x.name.startsWith('Data_Check_'))
 
   if (runsLoading) return <Loading />
   if (!runs.length) {
@@ -30,7 +32,7 @@ export default function OverviewPage() {
     )
   }
   if (metaQ.isError || ovQ.isError) return <Notice level="error">Could not load this data: {String(metaQ.error ?? ovQ.error)}</Notice>
-  if (!metaQ.data || !ovQ.data) return <Loading />
+  if (!metaQ.data || !ovQ.data) return <Loading error={metaQ.error ?? ovQ.error} />
 
   const ov = ovQ.data
   return (
@@ -39,7 +41,14 @@ export default function OverviewPage() {
         <p className="text-sm text-ink-2">
           <span className="font-medium text-ink">{ov.label}</span> · {metaQ.data.pharmacies.length} pharmacies in {metaQ.data.cities.length} cities · stock as of {new Date(ov.asof).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
         </p>
-        {ovQ.isFetching && <span className="flex items-center gap-1.5 text-xs text-muted"><Spinner size={12} /> Updating</span>}
+        <span className="flex items-center gap-3">
+          {ovQ.isFetching && <span className="flex items-center gap-1.5 text-xs text-muted"><Spinner size={12} /> Updating</span>}
+          {dataCheck && runId && (
+            <a href={api.reportUrl(runId, dataCheck.name)} download className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+              <FileText size={13} /> Data check (which files were used)
+            </a>
+          )}
+        </span>
       </div>
       <FilterBar meta={metaQ.data} />
       <Kpis ov={ov} filters={filters} />
@@ -58,7 +67,8 @@ export default function OverviewPage() {
   )
 }
 
-function Loading() {
+function Loading({ error }: { error?: unknown }) {
+  if (error) return <Notice level="error">Could not load this data: {String((error as Error).message ?? error)}</Notice>
   return <div className="flex justify-center p-20"><Spinner size={28} /></div>
 }
 
