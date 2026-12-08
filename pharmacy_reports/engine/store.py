@@ -198,11 +198,33 @@ def save_run_tables(C, R, folder):
                             'share': share, 'cum_share': share.cumsum(),
                             'trend': np.where(e > 0, a / e - 1, np.nan) if ear else np.nan}), folder, 'salt_summary', saved)
 
+    # ---- Phase 2: forecast, purchase order, transfers first, accuracy
+    forecast_meta = None
+    d = R.get('forecast')
+    if d is not None:
+        Fc, P = d['F'], d['P']
+        _save(Fc['fc'], folder, 'forecast', saved)
+        _save(Fc['by_item'], folder, 'forecast_by_item', saved)
+        _save(P['po'], folder, 'po_suggested', saved)
+        _save(P['by_item'], folder, 'po_by_item', saved)
+        tr = P['transfers'].copy()
+        if len(tr):
+            tr['expiry'] = pd.to_datetime(tr.expiry).dt.normalize()
+        _save(tr, folder, 'transfer_first', saved)
+        if len(Fc['backtest']):
+            _save(Fc['backtest'], folder, 'forecast_backtest', saved)
+        acc = Fc['accuracy']
+        if acc:
+            _save(acc['rows'], folder, 'forecast_accuracy', saved)
+        forecast_meta = {k: v for k, v in Fc['info'].items()} | {
+            'po': P['summary'], 'po_notes': P['notes'],
+            'accuracy': None if not acc else {k: v for k, v in acc.items() if k != 'rows'}}
+
     # ---- run metadata
     master_city = {p: p.split(' | ')[0] for p in C['order']}
     meta = dict(months=months, month_labels=C['ML'], earlier_months=em, later_months=lm, pharmacies=C['order'],
                 cities=C['cities'], pharmacy_city=master_city, asof=str(C['asof'].date()), label=C['label'], tag=C['tag'],
-                nm_label=C['nm_label'], settings=cfg, warnings=C.get('warnings', {}), tables=saved,
+                nm_label=C['nm_label'], settings=cfg, warnings=C.get('warnings', {}), tables=saved, forecast=forecast_meta,
                 counts=dict(sales_rows=int(len(s)), grn_rows=int(len(g)) if g is not None else 0,
                             nm_rows=int(len(C['nm'])) if C['nm'] is not None else 0))
     with open(os.path.join(folder, 'meta.json'), 'w', encoding='utf-8') as f:

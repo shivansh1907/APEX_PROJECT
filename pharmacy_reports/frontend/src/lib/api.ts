@@ -121,7 +121,7 @@ export interface Filters {
 }
 
 // ------------------------------------------------------------------ report tabs (one per Excel workbook)
-export type ReportKey = 'moving' | 'idle' | 'purchase_salt' | 'clinical'
+export type ReportKey = 'moving' | 'idle' | 'purchase_salt' | 'clinical' | 'forecast'
 type Num = number | null
 
 export interface TableQuery { filters?: Filters; limit?: number; offset?: number; sort?: string; desc?: boolean; search?: string; eq?: string[] }
@@ -165,6 +165,35 @@ export interface ClinicalReport {
   kpis: { sales_value: number; antibiotic_value: number; antibiotic_share: Num; other_ai_value: number; admissions: number; admissions_with_antibiotic: number; pct_with_antibiotic: Num; generic_value: number; branded_value: number; generic_share: Num; generic_savings?: number; savings_pairs?: number }
   by_pharmacy: { pharmacy: string; city: string; sales_value: Num; antibiotic_value: Num; other_ai_value: Num; generic_value: Num; branded_value: Num; admissions: Num; admissions_with_antibiotic: Num; pct_with_antibiotic: Num; value_per_admission: Num }[]
   classes: { class_name: string; anti_infective: string; value: number; qty: number }[]
+}
+
+export type AccuracySummary = { lines: number; forecast_value: Num; actual_value: Num; value_wape: Num; bias: Num; in_range: Num }
+
+export interface ForecastReport {
+  available: boolean
+  info?: {
+    target_month: string; champion: string; rule: string; bias_factor: number; backtest_months: string[]; coverage_goal: number
+    history_months: number; notes: string[]; po_notes: string[]; seconds: number; stock_complete: boolean; horizon_days: number
+    service_level: Record<'A' | 'B' | 'C', number>; lead_time_days: number; review_period_days: number
+  }
+  kpis?: {
+    forecast_value: Num; avg_3m_value: Num; p10_value: Num; p90_value: Num; series: number; items: number
+    po_lines?: number; po_value?: Num; po_units?: Num; po_items?: number; capped_lines?: number; discontinued_lines?: number
+    transfer_lines?: number; transfer_value?: Num; transfer_units?: Num; transfer_same_city_value?: Num
+  }
+  by_pharmacy?: { pharmacy: string; city: string; forecast_value: Num; avg_3m_value: Num; last_month_value: Num; po_value?: Num; po_lines?: number }[]
+  by_group?: { group_name: string; forecast_value: number; avg_3m_value: number }[]
+  status?: { status: string; lines: number; value: Num }[]
+  history?: { month: string; label: string; value: number }[]
+  backtest?: { method: string; rule: string; value_wape: number; units_wape: number; bias: number; class_a_wape: Num; class_b_wape: Num; class_c_wape: Num; reaches_goal: boolean; setting: Num; stock_months: Num; ran_out: Num; champion: boolean }[]
+  accuracy?: { month: string; model: string; overall: AccuracySummary; by_pharmacy: ({ pharmacy: string } & AccuracySummary)[] } | null
+}
+
+export interface PoLine {
+  line_id: number; pharmacy: string; city: string; item_cd: string; item_name: string; group_name: string; class_name: string; abc_class: string
+  forecast_qty: number; p10_qty: number; p90_qty: number; horizon_demand: number; service_level: number; safety_stock: number; target_stock: number
+  on_hand: number; on_order: number; transfer_in: number; net_need: number; pack_size: number; moq: number; shelf_life_months: number
+  cap_qty: number; suggested_qty: number; rate: number; order_value: number; status: string
 }
 
 /** An API call that failed: keeps the address and status so the page and console can show them. */
@@ -238,6 +267,14 @@ export const api = {
     if (o.search) p.set('search', o.search)
     ;(o.eq ?? []).forEach((e) => p.append('eq', e))
     return req<TablePage>(`/api/runs/${id}/tables/${name}?${p}`)
+  },
+  forecastPo: (id: string, f: Filters) => req<{ rows: PoLine[]; total: number }>(`/api/runs/${id}/forecast/po${qs({ city: f.city, pharmacy: f.pharmacy })}`),
+  exportPo: async (id: string, body: { format: 'xlsx' | 'csv'; edits: Record<string, number>; city?: string[]; pharmacy?: string[] }) => {
+    const path = `/api/runs/${id}/forecast/po/export`
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    if (!r.ok) throw new ApiError(path, r.status, `${r.status} ${r.statusText}`)
+    const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? `Purchase_Order.${body.format}`
+    return { blob: await r.blob(), name }
   },
   reports: (id: string) => req<{ name: string; size: number }[]>(`/api/runs/${id}/reports`),
   reportUrl: (id: string, name: string) => `/api/runs/${id}/reports/${encodeURIComponent(name)}`,

@@ -212,3 +212,23 @@ python research/forecast_backtest.py data/runs/<run_id>
 It takes about 4 minutes (random forest is most of it). Results are written to `research/results/`:
 `ranking.csv` (errors, including the 3-month and best-possible columns), `stock_simulation.csv`,
 `stock_needed.csv` and `demand_patterns.csv`.
+
+## 8. Implementation status (steps 2–6 built)
+
+| Step | Where | Notes |
+|---|---|---|
+| 2. Forecast | `engine/forecast.py` | Each run: champion / challenger backtest on the last 3 months (random forest, XGBoost + bias correction, 3-month moving average × both safety-stock rules); the combination needing the least stock for 90% coverage forecasts next month. P10 / P50 / P90 from the champion's backtest errors (conformal), grouped by forecast size. Moving average below 6 months of history or without scikit-learn. About 1 minute on 15k series. |
+| 3. Purchase order | `engine/purchase_order.py` | Section 4 rules, transfers first. Optional `po_inputs/` CSVs: `stock_on_hand.csv`, `open_orders.csv`, `item_terms.csv`. Shelf life from GRN expiry dates. |
+| 4. Outputs | `engine/excel_forecast.py`, `engine/store.py` | `Report_Forecast_PO_<month>.xlsx` (Summary, Forecast, PO_Suggested, PO_By_Item, Transfer_First, Accuracy, Notes); Parquet `forecast`, `forecast_by_item`, `po_suggested`, `po_by_item`, `transfer_first`, `forecast_backtest`, `forecast_accuracy`. |
+| 5. Dashboard | `frontend/src/pages/ForecastPage.tsx`, `api/queries.py`, `api/main.py` | Summary, Demand forecast, Purchase order (editable, kept per run in the browser, export to Excel / CSV), Transfers before buying, Accuracy. |
+| 6. Monthly loop | `data/forecasts/forecast_<month>.parquet` | Every run keeps its forecast; a later run containing that month scores it (WAPE, bias, share inside the range). Models retrain every run. |
+
+Choices made while building (all in `settings.json` → `forecast`):
+- **Safety stock is sized by fill rate, not by "never run out".** A 98% service level for A items means
+  98% of their demand *value* would have been served in the backtest. Sizing it as 98% of item-months
+  never running out cost about 6 months of stock on the dummy data.
+- **Safety stock is capped at 2 months of forecast demand** (`max_safety_stock_months`). Lumpy items
+  otherwise get many months of cover from a few spikes. Revisit on real data.
+- Until full stock on hand is supplied, only the non-moving lists' stock is netted off: the PO is the
+  full target stock for every other item, and the page says so.
+- Step 1 (re-run the research backtest on real history and tune) is still to do.

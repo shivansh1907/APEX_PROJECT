@@ -11,8 +11,9 @@ from .common import log, set_log_sink, EngineError
 from .config import load_settings, load_master, file_cache_dir
 from .loaders import scan_inputs
 from .prep import build_context
-from .compute import compute_nm, compute_fastslow, compute_ab_gb, compute_purchase_salt
+from .compute import compute_nm, compute_fastslow, compute_ab_gb, compute_purchase_salt, compute_forecast
 from .excel_reports import write_nm, write_fastslow, write_ab_gb, write_purchase_salt
+from .excel_forecast import write_forecast
 
 # (key, display name, compute, write). Order matches the original tool.
 REPORTS = [
@@ -20,6 +21,7 @@ REPORTS = [
     ('fastslow', 'Report 1 (ABC and fast/slow moving)', compute_fastslow, write_fastslow),
     ('ab_gb', 'Reports 6 and 14 (antibiotic, generic vs branded)', compute_ab_gb, write_ab_gb),
     ('purchase_salt', 'Reports 4 and 5 (purchase, salt-wise)', compute_purchase_salt, write_purchase_salt),
+    ('forecast', 'Demand forecast and purchase order (Phase 2)', compute_forecast, write_forecast),
 ]
 
 
@@ -37,7 +39,8 @@ def _write_one(key, C_small, d):
         return key, None, traceback.format_exc()
 
 
-_FILE_PREFIX = {'nm': 'Report_2_3_', 'fastslow': 'Report_1_', 'ab_gb': 'Report_6_14_', 'purchase_salt': 'Report_4_5_'}
+_FILE_PREFIX = {'nm': 'Report_2_3_', 'fastslow': 'Report_1_', 'ab_gb': 'Report_6_14_', 'purchase_salt': 'Report_4_5_',
+                'forecast': 'Report_Forecast_PO_'}
 
 
 def default_workers():
@@ -85,6 +88,8 @@ def run_pipeline(sources, output_dir, months=None, asof=None, label=None, nm_lab
             log(f'Working out {name} ...')
             try:
                 results[key] = compute(C)
+                if results[key] is None and key == 'forecast':
+                    del results[key]
             except Exception:
                 failed.append(name)
                 log('  FAILED:\n' + traceback.format_exc())
@@ -105,6 +110,8 @@ def run_pipeline(sources, output_dir, months=None, asof=None, label=None, nm_lab
                 log(f'  saved {os.path.basename(path)}')
             elif key == 'nm':
                 log('  Non-moving files not found - reports 2 and 3 skipped.')
+            elif key == 'forecast':
+                log('  Forecast skipped.')
             prog('reports', 60 + int(33 * len(written) / max(1, len(todo))), f'Excel workbooks: {len(written)} of {len(todo)} written')
 
         n_proc = min(len(todo), workers or default_workers())

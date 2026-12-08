@@ -240,3 +240,20 @@ def compute_purchase_salt(C):
     spm = s[s['Generic Name'].isin(top25)].pivot_table(index='Generic Name', columns='Pharmacy', values='Sale Val', aggfunc='sum', fill_value=0).reindex(index=top25, columns=order, fill_value=0)
     return dict(have_grn=have_grn, gcities=gcities, cm=cm, grncnt=grncnt, ti=ti, mf=mf,
                 sales_city=sales_city, sa=sa, top25=top25, spm=spm)
+
+
+# ------------------------------------------------------------------ PHASE 2: forecast + purchase order
+def compute_forecast(C):
+    """Next month's demand per item x pharmacy, the suggested purchase order and the transfers to make
+    before buying (engine/forecast.py, engine/purchase_order.py). None when switched off in settings."""
+    from .forecast import forecast_settings, make_forecast
+    from .purchase_order import make_po
+    if not forecast_settings(C['cfg'])['enabled']:
+        log('  Forecast switched off in settings.json (forecast.enabled) - skipped.')
+        return None
+    if len(C['months']) < 2:
+        log('  Forecast needs at least 2 months of sales - skipped.')
+        return None
+    F = make_forecast(C)
+    P = make_po(C, F)
+    return dict(F=F, P=P)

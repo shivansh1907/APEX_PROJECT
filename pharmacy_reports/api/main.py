@@ -11,17 +11,21 @@ Flow:
   GET  /api/runs/{run_id}/overview          dashboard numbers (with filters)
   GET  /api/runs/{run_id}/tables/{name}     any report table, paged / sorted / searched
   GET  /api/runs/{run_id}/reports/{file}    download an Excel workbook
+  GET  /api/runs/{run_id}/forecast/po       purchase-order lines (to edit)
+  POST /api/runs/{run_id}/forecast/po/export  the purchase order with edited quantities, as .xlsx or .csv
 """
 import asyncio
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import asynccontextmanager
-from typing import List, Optional
+import io
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+import pandas as pd
 from pydantic import BaseModel
 
 from engine.config import load_settings, load_master, file_cache_dir
@@ -270,7 +274,8 @@ def run_overview(rid: str, city: Optional[List[str]] = Query(None), pharmacy: Op
 @app.get('/api/runs/{rid}/report/{key}')
 def run_report(rid: str, key: str, city: Optional[List[str]] = Query(None), pharmacy: Optional[List[str]] = Query(None),
                ip_op: Optional[str] = None, month_from: Optional[str] = None, month_to: Optional[str] = None):
-    """Summary numbers for one report tab: moving (Report 1), idle (2+3), purchase_salt (4+5), clinical (6+14)."""
+    """Summary numbers for one report tab: moving (Report 1), idle (2+3), purchase_salt (4+5), clinical (6+14),
+    forecast (Phase 2: forecast, purchase order, transfers first, accuracy)."""
     if key not in queries.REPORTS:
         raise HTTPException(404, f'Unknown report "{key}". Use one of: {", ".join(queries.REPORTS)}')
     rd = _open_run(rid)
@@ -292,6 +297,65 @@ def run_table(rid: str, name: str, limit: int = 50, offset: int = 0, sort: Optio
         raise HTTPException(404, f'No table "{name}" in this run. Available: {", ".join(rd.tables)}')
     finally:
         rd.close()
+
+
+# ------------------------------------------------------------------ Phase 2: purchase order
+@app.get('/api/runs/{rid}/forecast/po')
+def forecast_po(rid: str, city: Optional[List[str]] = Query(None), pharmacy: Optional[List[str]] = Query(None), all_lines: bool = False):
+    rd = _open_run(rid)
+    try:
+        df = queries.po_lines(rd, _filters(city, pharmacy, None, None, None), only_ordered=not all_lines)
+    except KeyError:
+        raise HTTPException(404, 'This run has no purchase order (the forecast was not made).')
+    finally:
+        rd.close()
+    return {'rows': json.loads(df.to_json(orient='records')), 'total': len(df)}
+
+
+class PoExport(BaseModel):
+    format: str = 'xlsx'                     # 'xlsx' or 'csv'
+    edits: Dict[str, float] = {}             # line_id -> order quantity typed by the user
+    city: Optional[List[str]] = None
+    pharmacy: Optional[List[str]] = None
+    include_zero: bool = False               # also export lines edited down to 0
+
+
+@app.post('/api/runs/{rid}/forecast/po/export')
+def forecast_po_export(rid: str, body: PoExport):
+    """The purchase order for the supplier: the suggested lines with the user's edited quantities."""
+    rd = _open_run(rid)
+    try:
+        df = queries.po_lines(rd, _filters(body.city, body.pharmacy, None, None, None), only_ordered=False)
+        target = (rd.meta.get('forecast') or {}).get('target_month', '')
+    except KeyError:
+        raise HTTPException(404, 'This run has no purchase order (the forecast was not made).')
+    finally:
+        rd.close()
+    edits = {int(k): max(0.0, float(v)) for k, v in body.edits.items() if str(k).isdigit()}
+    df['order_qty'] = [edits.get(int(i), q) for i, q in zip(df.line_id, df.suggested_qty)]
+    df['edited'] = [int(i) in edits and edits[int(i)] != q for i, q in zip(df.line_id, df.suggested_qty)]
+    if not body.include_zero:
+        df = df[df.order_qty > 0]
+    out = df.rename(columns={'pharmacy': 'Pharmacy', 'item_cd': 'Item Cd', 'item_name': 'Item Name', 'group_name': 'Group',
+                             'pack_size': 'Pack size', 'order_qty': 'Order qty', 'rate': 'Rate (Rs/unit, sale rate)',
+                             'suggested_qty': 'Suggested qty', 'edited': 'Edited', 'status': 'Status'})
+    out['Value (Rs)'] = out['Order qty'] * out['Rate (Rs/unit, sale rate)']
+    out = out[['Pharmacy', 'Item Cd', 'Item Name', 'Group', 'Pack size', 'Suggested qty', 'Order qty', 'Edited',
+               'Rate (Rs/unit, sale rate)', 'Value (Rs)', 'Status']]
+    name = f'Purchase_Order_{target or rid}'
+    if body.format == 'csv':
+        data = out.to_csv(index=False).encode('utf-8-sig')
+        return Response(data, media_type='text/csv', headers={'Content-Disposition': f'attachment; filename="{name}.csv"'})
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine='openpyxl') as xw:
+        out.to_excel(xw, sheet_name='Purchase_Order', index=False)
+        ws = xw.sheets['Purchase_Order']
+        for col, wdt in zip('ABCDEFGHIJK', (34, 12, 16, 16, 9, 11, 10, 8, 12, 12, 28)):
+            ws.column_dimensions[col].width = wdt
+        ws.freeze_panes = 'A2'
+        ws.auto_filter.ref = f'A1:K{len(out) + 1}'
+    return Response(buf.getvalue(), media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition': f'attachment; filename="{name}.xlsx"'})
 
 
 # ------------------------------------------------------------------ frontend (the built React app)

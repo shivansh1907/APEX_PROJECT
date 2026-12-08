@@ -18,7 +18,7 @@ const NAV: { to: string; label: string; icon: typeof UploadCloud; hint?: string;
   { to: '/idle', label: 'Idle Stock & Transfers', icon: ArrowLeftRight, hint: 'Reports 2, 3' },
   { to: '/purchases', label: 'Purchases & Salts', icon: ShoppingCart, hint: 'Reports 4, 5' },
   { to: '/clinical', label: 'Antibiotics & Generics', icon: Pill, hint: 'Reports 6, 14' },
-  { to: '/forecasting', label: 'Forecasting', icon: LineChart, soon: 'Phase 2' },
+  { to: '/forecasting', label: 'Forecast & Purchase Order', icon: LineChart, hint: 'Phase 2' },
 ]
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {

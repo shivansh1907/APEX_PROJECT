@@ -8,6 +8,7 @@ import MovingPage from './pages/MovingPage'
 import IdlePage from './pages/IdlePage'
 import PurchasesPage from './pages/PurchasesPage'
 import ClinicalPage from './pages/ClinicalPage'
+import ForecastPage from './pages/ForecastPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1, staleTime: 60_000 } },
@@ -26,6 +27,7 @@ export default function App() {
               <Route path="idle" element={<IdlePage />} />
               <Route path="purchases" element={<PurchasesPage />} />
               <Route path="clinical" element={<ClinicalPage />} />
+              <Route path="forecasting" element={<ForecastPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

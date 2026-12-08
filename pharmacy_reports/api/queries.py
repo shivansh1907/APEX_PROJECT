@@ -170,7 +170,8 @@ def overview(rd, f):
 
 
 # ------------------------------------------------------------------ generic table browser
-TABLE_FILTER_COLS = {'transfer_plan': dict(city='from_city', pharmacy='from_pharmacy', alt=('to_city', 'to_pharmacy'))}
+TABLE_FILTER_COLS = {'transfer_plan': dict(city='from_city', pharmacy='from_pharmacy', alt=('to_city', 'to_pharmacy')),
+                     'transfer_first': dict(city='from_city', pharmacy='from_pharmacy', alt=('to_city', 'to_pharmacy'))}
 
 
 def table(rd, name, f, limit=50, offset=0, sort=None, desc=True, search=None, eq=None):
@@ -320,4 +321,80 @@ def report_clinical(rd, f):
     return {'available': True, 'kpis': k, 'by_pharmacy': per, 'classes': classes}
 
 
-REPORTS = {'moving': report_moving, 'idle': report_idle, 'purchase_salt': report_purchase_salt, 'clinical': report_clinical}
+def report_forecast(rd, f):
+    """Phase 2: next month's demand forecast, suggested purchase order, transfers first and accuracy."""
+    fm = rd.meta.get('forecast')
+    if not fm or not rd.has('forecast'):
+        return {'available': False}
+    w, p = f.where(rd.tables['forecast'])
+    # total range: each line's own P10-P90 spread, combined as if lines vary independently (adding the
+    # lines' P10s / P90s would give a range far wider than the total can really move)
+    k = rd.one(f"""SELECT SUM(forecast_value) AS forecast_value, SUM(avg_3m_qty * rate) AS avg_3m_value,
+                   SUM(forecast_value) - SQRT(SUM(POW(GREATEST(forecast_qty - p10_qty, 0) * rate, 2))) AS p10_value,
+                   SUM(forecast_value) + SQRT(SUM(POW(GREATEST(p90_qty - forecast_qty, 0) * rate, 2))) AS p90_value,
+                   COUNT(*) FILTER (WHERE forecast_qty > 0) AS series,
+                   COUNT(DISTINCT item_cd) FILTER (WHERE forecast_qty > 0) AS items FROM forecast{w}""", p)
+    by_ph = {r['pharmacy']: r for r in rd.rows(f"""SELECT pharmacy, any_value(city) AS city, SUM(forecast_value) AS forecast_value,
+                   SUM(avg_3m_qty * rate) AS avg_3m_value, SUM(last_month_qty * rate) AS last_month_value
+                   FROM forecast{w} GROUP BY pharmacy""", p)}
+    if rd.has('po_suggested'):
+        w2, p2 = f.where(rd.tables['po_suggested'])
+        k.update(rd.one(f"""SELECT COUNT(*) FILTER (WHERE suggested_qty > 0) AS po_lines, SUM(order_value) AS po_value,
+                        SUM(suggested_qty) AS po_units, COUNT(DISTINCT item_cd) FILTER (WHERE suggested_qty > 0) AS po_items,
+                        COUNT(*) FILTER (WHERE status LIKE 'Order (capped%' OR status LIKE 'Not ordered%') AS capped_lines,
+                        COUNT(*) FILTER (WHERE status = 'Discontinued - check') AS discontinued_lines
+                        FROM po_suggested{w2}""", p2))
+        for r in rd.rows(f"""SELECT pharmacy, any_value(city) AS city, SUM(order_value) AS po_value,
+                             COUNT(*) FILTER (WHERE suggested_qty > 0) AS po_lines FROM po_suggested{w2} GROUP BY pharmacy""", p2):
+            by_ph.setdefault(r['pharmacy'], {'pharmacy': r['pharmacy'], 'city': r['city']}).update(po_value=r['po_value'], po_lines=r['po_lines'])
+        status = rd.rows(f'SELECT status, COUNT(*) AS lines, SUM(order_value) AS value FROM po_suggested{w2} GROUP BY status ORDER BY lines DESC', p2)
+    else:
+        status = []
+    if rd.has('transfer_first'):
+        w3, p3 = f.where(rd.tables['transfer_first'], city='from_city', pharmacy='from_pharmacy', alt=('to_city', 'to_pharmacy'))
+        k.update(rd.one(f"""SELECT COUNT(*) AS transfer_lines, SUM(value) AS transfer_value, SUM(qty) AS transfer_units,
+                        SUM(value) FILTER (WHERE type = 'Same city') AS transfer_same_city_value FROM transfer_first{w3}""", p3))
+    by_group = rd.rows(f"""SELECT COALESCE(group_name, '(none)') AS group_name, SUM(forecast_value) AS forecast_value,
+                           SUM(avg_3m_qty * rate) AS avg_3m_value FROM forecast{w} GROUP BY 1 ORDER BY forecast_value DESC LIMIT 12""", p)
+    # monthly history at the same (median) rates as the forecast, so the line and the forecast point compare
+    ws_, ps_ = Filters(f.cities, f.pharmacies).where(rd.tables['sales'])
+    history = rd.rows(f"""WITH r AS (SELECT item_cd, median(sale_rate) AS rate FROM sales WHERE sale_rate > 0 GROUP BY item_cd)
+                          SELECT s.month, SUM(GREATEST(s.qty, 0) * COALESCE(r.rate, 0)) AS value
+                          FROM (SELECT * FROM sales{ws_}) s LEFT JOIN r USING (item_cd) GROUP BY s.month ORDER BY s.month""", ps_)
+    labels = dict(zip(rd.meta['months'], rd.meta['month_labels']))
+    for r in history:
+        r['label'] = labels.get(r['month'], r['month'])
+    acc = None
+    if fm.get('accuracy') and rd.has('forecast_accuracy'):
+        w4, p4 = f.where(rd.tables['forecast_accuracy'])
+        o = rd.one(f"""SELECT COUNT(*) AS lines, SUM(forecast_qty * rate) AS forecast_value, SUM(actual_qty * rate) AS actual_value,
+                       SUM(ABS(error_qty) * rate) / NULLIF(SUM(actual_qty * rate), 0) AS value_wape,
+                       SUM(error_qty * rate) / NULLIF(SUM(actual_qty * rate), 0) AS bias,
+                       AVG(CASE WHEN in_range THEN 1 ELSE 0 END) AS in_range FROM forecast_accuracy{w4}""", p4)
+        per = rd.rows(f"""SELECT pharmacy, COUNT(*) AS lines, SUM(forecast_qty * rate) AS forecast_value, SUM(actual_qty * rate) AS actual_value,
+                       SUM(ABS(error_qty) * rate) / NULLIF(SUM(actual_qty * rate), 0) AS value_wape,
+                       SUM(error_qty * rate) / NULLIF(SUM(actual_qty * rate), 0) AS bias,
+                       AVG(CASE WHEN in_range THEN 1 ELSE 0 END) AS in_range FROM forecast_accuracy{w4} GROUP BY pharmacy""", p4)
+        acc = {'month': fm['accuracy']['month'], 'model': fm['accuracy']['model'], 'overall': o, 'by_pharmacy': _ph_order(rd, per)}
+    bt = rd.rows('SELECT * FROM forecast_backtest') if rd.has('forecast_backtest') else []
+    s = fm.get('settings', {})
+    info = {key: fm.get(key) for key in ('target_month', 'champion', 'rule', 'bias_factor', 'backtest_months', 'coverage_goal',
+                                         'history_months', 'notes', 'po_notes', 'seconds')}
+    info.update(stock_complete=fm.get('po', {}).get('stock_complete'), horizon_days=fm.get('po', {}).get('horizon_days'),
+                service_level=s.get('service_level'), lead_time_days=s.get('lead_time_days'), review_period_days=s.get('review_period_days'))
+    return {'available': True, 'info': info, 'kpis': k, 'by_pharmacy': _ph_order(rd, list(by_ph.values())), 'by_group': by_group,
+            'status': status, 'history': history, 'backtest': bt, 'accuracy': acc}
+
+
+def po_lines(rd, f, only_ordered=True):
+    """Every purchase-order line for the filters (for editing and export)."""
+    if not rd.has('po_suggested'):
+        raise KeyError('po_suggested')
+    w, p = f.where(rd.tables['po_suggested'])
+    if only_ordered:
+        w = (w + ' AND ' if w else ' WHERE ') + "(suggested_qty > 0 OR status = 'Discontinued - check')"
+    return rd.con.execute(f'SELECT * FROM po_suggested{w} ORDER BY pharmacy, order_value DESC', list(p)).fetchdf()
+
+
+REPORTS = {'moving': report_moving, 'idle': report_idle, 'purchase_salt': report_purchase_salt, 'clinical': report_clinical,
+           'forecast': report_forecast}

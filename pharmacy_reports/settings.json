@@ -38,5 +38,22 @@
     "OTC PRODUCTS": "OTC",
     "DISPOSABLES": "Other",
     "Equipments Medical": "Other"
+  },
+  "forecast": {
+    "enabled": true,
+    "min_months_for_model": 6,
+    "backtest_months": 3,
+    "target_coverage": 0.90,
+    "models": ["Random forest", "XGBoost + bias correction"],
+    "service_level": {"A": 0.98, "B": 0.95, "C": 0.90},
+    "lead_time_days": 7,
+    "review_period_days": 30,
+    "pack_size": 1,
+    "moq": 0,
+    "default_shelf_life_months": 18,
+    "max_share_of_shelf_life": 0.5,
+    "max_safety_stock_months": 2,
+    "inputs_folder": "po_inputs",
+    "archive_folder": "data/forecasts"
   }
 }

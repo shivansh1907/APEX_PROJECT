@@ -40,17 +40,40 @@ window in this folder and run, for example:
      python pharmacy_reports.py --months 2026-10
      python pharmacy_reports.py --months 2026-08 2026-09 2026-10
 
-THE FOUR WORKBOOKS
+THE WORKBOOKS
  Report_2_3_...   Non-moving stock, inter-unit transfer plan, near-expiry
  Report_1_...     ABC class (by value) and Fast / Medium / Slow / Non-moving
                   (by how often items sell), trends, declining items
  Report_6_14_...  Antibiotic usage, generic vs branded, savings opportunity
  Report_4_5_...   Purchases (GRN) by city, manufacturer, salt-wise sales
+ Report_Forecast_PO_<next month>...  (Phase 2) next month's demand forecast per
+                  item and pharmacy with a low-high range, the suggested
+                  purchase order (pharmacy lines and by item), transfers to make
+                  before buying, and forecast accuracy. Needs scikit-learn
+                  (and xgboost, optional); with fewer than 6 months of sales a
+                  3-month moving average is used.
+
+FORECAST AND PURCHASE ORDER (Phase 2)
+ Every run re-tests random forest, XGBoost (bias-corrected) and the 3-month
+ moving average on the latest months and uses the one that needs the least
+ stock for the target coverage. Method and results: research\FORECAST_PLAN.md.
+ Each run keeps its forecast in dataorecasts; the next upload that contains
+ that month scores it (Accuracy sheet / tab).
+ Settings: "forecast" in settings.json (service level by ABC class, lead time,
+ review period, pack size, MOQ, shelf-life cap, safety-stock cap...).
+ Optional CSV files in the po_inputs folder make the order more exact (see
+ po_inputs\README.txt): stock_on_hand.csv, open_orders.csv, item_terms.csv.
+ Without stock_on_hand.csv only the non-moving lists' stock is known, so the
+ order for every other item is its full target stock - check before sending.
+ In the dashboard (Forecast & Purchase Order tab) order quantities can be
+ changed and the order exported to Excel or CSV for the supplier.
 
 FILES YOU MAY EDIT
  settings.json         thresholds (near-expiry days, trend %, transfer cover,
                        Fast / Medium share of selling days...),
-                       antibiotic classes, generic/branded group mapping
+                       antibiotic classes, generic/branded group mapping,
+                       forecast and purchase-order settings ("forecast")
+ po_inputs\*.csv       optional stock on hand, open orders, supplier terms
  pharmacy_master.csv   stock point name -> city and pharmacy name.
                        Add a row if a new pharmacy opens or a name changes.
 

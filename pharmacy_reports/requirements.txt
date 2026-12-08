@@ -9,3 +9,6 @@ uvicorn
 python-multipart
 duckdb
 pyarrow
+# demand forecast and purchase order (Phase 2)
+scikit-learn   # random forest; without it the forecast falls back to a 3-month moving average
+xgboost        # optional challenger model
