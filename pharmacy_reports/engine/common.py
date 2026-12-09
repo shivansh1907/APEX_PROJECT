@@ -3,8 +3,8 @@ import contextvars
 import pandas as pd
 
 EP = pd.Timestamp('1899-12-30')  # Excel date-serial epoch
-SALES_NUM = ['Bill Dt', 'Qty', 'Sale Rate', 'Sale Val', 'Barcode', 'Expiry Dt', 'Discount', 'Tax Val', 'Discount %']
-GRN_NUM = ['Qty Unit', 'Qty Bonus', 'Packing', 'Qty', 'Sale Rate', 'Sale Value', 'Exp Dt', 'PO Dt', 'Grn Dt', 'GST %']
+SALES_NUM = ['Qty', 'Sale Rate', 'Sale Val', 'Barcode', 'Discount', 'Tax Val', 'Discount %']
+GRN_NUM = ['Qty Unit', 'Qty Bonus', 'Packing', 'Qty', 'Sale Rate', 'Sale Value', 'GST %']
 
 
 class EngineError(Exception):
