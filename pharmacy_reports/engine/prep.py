@@ -6,6 +6,8 @@ from .common import EP, SALES_NUM, GRN_NUM, EngineError, month_labels
 
 
 def to_dt(series):
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return pd.to_datetime(series, errors='coerce')
     num = pd.to_numeric(series, errors='coerce')
     num = num.where((num > 1) & (num < 80000))  # valid Excel date serials only (1900-2118)
     out = EP + pd.to_timedelta(num, unit='D')
